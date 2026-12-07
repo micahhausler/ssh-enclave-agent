@@ -3,11 +3,12 @@ import Foundation
 
 let usage = """
 usage:
-  ssh-enclave-agent public-key [--label LABEL]
-  ssh-enclave-agent serve --socket PATH [--label LABEL] [--cert PATH]...
+  ssh-enclave-agent public-key --label LABEL...
+  ssh-enclave-agent serve --label LABEL... [--cert PATH]...
 
-The key is an sc_auth Secure Enclave identity (default label: ssh-p384):
-  sc_auth create-ctk-identity -l ssh-p384 -k p-384-ne -t none
+Each label is an sc_auth Secure Enclave identity:
+  sc_auth create-ctk-identity -l LABEL -k p-384-ne -t none
+serve listens on ~/.ssh/enclave-agent.sock.
 """
 
 func fail(_ msg: String) -> Never {
@@ -27,17 +28,18 @@ func expandTilde(_ path: String) -> String {
     (path as NSString).expandingTildeInPath
 }
 
+let socketPath = expandTilde("~/.ssh/enclave-agent.sock")
+
 let flagsByCommand: [String: Set<String>] = [
     "public-key": ["--label"],
-    "serve": ["--label", "--socket", "--cert"],
+    "serve": ["--label", "--cert"],
 ]
 
 var args = Array(CommandLine.arguments.dropFirst())
 guard let command = args.first, let allowed = flagsByCommand[command] else { fail(usage) }
 args.removeFirst()
 
-var label = "ssh-p384"
-var socketPath: String?
+var labels: [String] = []
 var certPaths: [String] = []
 while !args.isEmpty {
     let flag = args.removeFirst()
@@ -45,31 +47,29 @@ while !args.isEmpty {
     guard !args.isEmpty else { fail("\(flag) needs a value\n\(usage)") }
     let value = args.removeFirst()
     switch flag {
-    case "--label": label = value
-    case "--socket": socketPath = expandTilde(value)
+    case "--label": labels.append(value)
     case "--cert": certPaths.append(expandTilde(value))
     default: fail(usage)
     }
 }
-if command == "serve", socketPath == nil { fail("serve needs --socket\n\(usage)") }
+if labels.isEmpty { fail("\(command) needs --label\n\(usage)") }
 
 do {
-    let signer = try EnclaveSigner(label: label)
+    let keys = try labels.map { try AgentKey(signer: EnclaveSigner(label: $0), comment: $0) }
     let paths = certPaths
     let agent = try Agent(
-        signer: signer,
-        comment: label,
+        keys: keys,
         certificates: { paths.flatMap(readCertificates(path:)) },
         log: log
     )
-    if command == "serve", let socketPath {
+    if command == "serve" {
         signal(SIGPIPE, SIG_IGN)
         let server = Server(agent: agent, path: socketPath, log: log)
         try server.bind()
-        log("serving \(label) on \(socketPath)")
+        log("serving \(labels.joined(separator: ", ")) on \(socketPath)")
         try server.serve()
     } else {
-        print(agent.authorizedKeysLine)
+        agent.authorizedKeysLines.forEach { print($0) }
     }
 } catch {
     fail("\(error)")

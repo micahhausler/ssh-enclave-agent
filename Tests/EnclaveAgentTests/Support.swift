@@ -101,3 +101,9 @@ func parseSignature(_ reply: Data) throws -> P384.Signing.ECDSASignature {
     let sBytes = scalar(try rs.string())
     return try P384.Signing.ECDSASignature(rawRepresentation: rBytes + sBytes)
 }
+
+// First-key shorthands for single-key tests.
+extension Agent {
+    var keyBlob: Data { keys[0].blob }
+    var authorizedKeysLine: String { keys[0].authorizedKeysLine }
+}

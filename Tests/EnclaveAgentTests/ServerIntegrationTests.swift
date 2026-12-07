@@ -122,6 +122,54 @@ final class Running: @unchecked Sendable {
     #expect(lstat(socket, &st) != 0)
 }
 
+@Test func sshToolsPickAKeyOnASharedSocket() throws {
+    let scratch = try Scratch()
+    let socket = scratch.path("a.sock")
+    try #require(socket.utf8.count < 104)
+    let certFile = scratch.path("key-cert.pub")
+
+    let a = SoftwareP384Signer(), b = SoftwareP384Signer()
+    let agent = try Agent(
+        keys: [AgentKey(signer: a, comment: "key-a"), AgentKey(signer: b, comment: "key-b")],
+        certificates: { readCertificates(path: certFile) }
+    )
+    let (lineA, lineB) = (agent.authorizedKeysLines[0], agent.authorizedKeysLines[1])
+    let running = try Running(Server(agent: agent, path: socket))
+    let env = ["SSH_AUTH_SOCK": socket, "HOME": scratch.dir.path, "PATH": "/usr/bin:/bin"]
+
+    let now = UInt64(Date().timeIntervalSince1970)
+    let certB = try makeCert(point: b.publicPoint, validAfter: now - 60, validBefore: now + 3600)
+    try (certLine(certB) + "\n").write(toFile: certFile, atomically: true, encoding: .utf8)
+    let list = try run("/usr/bin/ssh-add", ["-L"], env: env)
+    #expect(list.status == 0, "\(list.stderr)")
+    #expect(list.stdout == [lineA, lineB, certLine(certB, comment: "key-b certificate")].joined(separator: "\n") + "\n")
+
+    let message = scratch.path("message")
+    try "signed by one of two keys\n".write(toFile: message, atomically: true, encoding: .utf8)
+    for (name, line, otherLine) in [("a", lineA, lineB), ("b", lineB, lineA)] {
+        let pub = scratch.path("key-\(name).pub")
+        try (line + "\n").write(toFile: pub, atomically: true, encoding: .utf8)
+        try? FileManager.default.removeItem(atPath: message + ".sig")
+        let sign = try run("/usr/bin/ssh-keygen", ["-Y", "sign", "-f", pub, "-n", "file", message], env: env)
+        #expect(sign.status == 0, "\(sign.stderr)")
+
+        for (signerLine, good) in [(line, true), (otherLine, false)] {
+            let allowed = scratch.path("allowed_signers")
+            try "test@example \(signerLine)\n".write(toFile: allowed, atomically: true, encoding: .utf8)
+            let verify = try run(
+                "/usr/bin/ssh-keygen",
+                ["-Y", "verify", "-f", allowed, "-I", "test@example", "-n", "file", "-s", message + ".sig"],
+                env: env,
+                stdin: try Data(contentsOf: URL(fileURLWithPath: message))
+            )
+            #expect((verify.status == 0) == good, "key-\(name): \(verify.stderr)")
+        }
+    }
+
+    #expect(running.stop())
+    #expect(running.error == nil)
+}
+
 @Test func serveWithoutBindThrows() throws {
     let agent = try Agent(signer: SoftwareP384Signer(), comment: "test-key")
     #expect {

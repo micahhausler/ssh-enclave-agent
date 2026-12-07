@@ -8,8 +8,8 @@
     <array>
         <string>__HOME__/bin/ssh-enclave-agent</string>
         <string>serve</string>
-        <string>--socket</string>
-        <string>__HOME__/.ssh/enclave-agent.sock</string>
+        <string>--label</string>
+        <string>__LABEL__</string>
         <string>--cert</string>
         <string>__HOME__/.ssh/enclave-cert.pub</string>
     </array>
