@@ -1,11 +1,13 @@
 import Foundation
 
-/// Signs with one P-384 key whose private half the agent never sees.
-public protocol P384Signer: Sendable {
-    /// X9.63 uncompressed public point.
-    var publicPoint: Data { get }
-    /// DER-encoded ECDSA signature over SHA-384 of `data`.
-    func signDER(_ data: Data) throws -> Data
+/// Signs with one key whose private half the agent never sees.
+public protocol KeySigner: Sendable {
+    /// SSH key type name, such as `ecdsa-sha2-nistp384`; must match the blob's leading string.
+    var keyType: String { get }
+    /// SSH public key blob.
+    var publicKeyBlob: Data { get throws }
+    /// SSH signature blob over `data`.
+    func sign(_ data: Data) throws -> Data
 }
 
 /// ssh-agent protocol messages (draft-ietf-sshm-ssh-agent).
@@ -34,20 +36,22 @@ public enum AgentError: Error, Equatable, CustomStringConvertible {
 
 /// One key the agent serves, named by its label.
 public struct AgentKey: Sendable {
-    public let signer: any P384Signer
+    public let signer: any KeySigner
     public let comment: String
-    public let point: Data
     public let blob: Data
 
-    public init(signer: any P384Signer, comment: String) throws {
+    public init(signer: any KeySigner, comment: String) throws {
         self.signer = signer
         self.comment = comment
-        point = signer.publicPoint
-        blob = try P384Key.publicKeyBlob(x963: point)
+        blob = try signer.publicKeyBlob
     }
 
     public var authorizedKeysLine: String {
-        P384Key.authorizedKeysLine(blob: blob, comment: comment)
+        Self.authorizedKeysLine(keyType: signer.keyType, blob: blob, comment: comment)
+    }
+
+    static func authorizedKeysLine(keyType: String, blob: Data, comment: String) -> String {
+        "\(keyType) \(blob.base64EncodedString()) \(comment)"
     }
 }
 
@@ -68,7 +72,7 @@ public final class Agent: Sendable {
         for (i, key) in keys.enumerated() {
             for earlier in keys[..<i] {
                 if earlier.comment == key.comment { throw AgentError.duplicateLabel(key.comment) }
-                if earlier.point == key.point { throw AgentError.sameKey(earlier.comment, key.comment) }
+                if earlier.blob == key.blob { throw AgentError.sameKey(earlier.comment, key.comment) }
             }
         }
         self.keys = keys
@@ -78,7 +82,7 @@ public final class Agent: Sendable {
     }
 
     public convenience init(
-        signer: any P384Signer,
+        signer: any KeySigner,
         comment: String,
         certificates: @escaping @Sendable () -> [SSHCertificate] = { [] },
         now: @escaping @Sendable () -> Date = Date.init,
@@ -93,7 +97,7 @@ public final class Agent: Sendable {
     func offered() -> [(key: AgentKey, certs: [Data])] {
         let date = now()
         let valid = certificates().filter { $0.isValid(at: date) }
-        return keys.map { key in (key, valid.filter { $0.publicPoint == key.point }.map(\.blob)) }
+        return keys.map { key in (key, valid.filter { $0.publicKeyBlob == key.blob }.map(\.blob)) }
     }
 
     /// Handles one request body (without its length prefix) and returns the reply body.
@@ -147,7 +151,7 @@ public final class Agent: Sendable {
             log("sign request for an unknown key")
             return failure
         }
-        let sig = try P384Key.signatureBlob(der: key.signer.signDER(data))
+        let sig = try key.signer.sign(data)
         log("signed \(data.count) bytes with \(key.comment)")
         var w = WireWriter()
         w.byte(AgentMessage.signResponse)

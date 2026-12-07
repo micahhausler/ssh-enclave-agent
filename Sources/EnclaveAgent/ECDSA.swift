@@ -1,5 +1,25 @@
 import Foundation
 
+/// An ECDSA P-384 key, served as `ecdsa-sha2-nistp384`.
+public protocol P384Signer: KeySigner {
+    /// X9.63 uncompressed public point.
+    var publicPoint: Data { get }
+    /// DER-encoded ECDSA signature over SHA-384 of `data`.
+    func signDER(_ data: Data) throws -> Data
+}
+
+extension P384Signer {
+    public var keyType: String { P384Key.keyType }
+
+    public var publicKeyBlob: Data {
+        get throws { try P384Key.publicKeyBlob(x963: publicPoint) }
+    }
+
+    public func sign(_ data: Data) throws -> Data {
+        try P384Key.signatureBlob(der: signDER(data))
+    }
+}
+
 /// `ecdsa-sha2-nistp384` key and signature encoding (RFC 5656).
 public enum P384Key {
     public static let keyType = "ecdsa-sha2-nistp384"
@@ -17,10 +37,6 @@ public enum P384Key {
         w.string(curve)
         w.string(point)
         return w.data
-    }
-
-    public static func authorizedKeysLine(blob: Data, comment: String) -> String {
-        "\(keyType) \(blob.base64EncodedString()) \(comment)"
     }
 
     /// SSH signature blob from a DER-encoded ECDSA signature.
@@ -41,6 +57,16 @@ public enum P384Key {
         guard try r.text() == keyType else { throw WireError.malformed("not a P-384 key") }
         guard try r.text() == curve else { throw WireError.malformed("curve is not nistp384") }
         return try r.string()
+    }
+
+    /// Reads a certificate's curve and point and returns the plain public key blob.
+    static func readCertificateKey(_ r: inout WireReader) throws -> Data {
+        guard try r.text() == curve else { throw WireError.malformed("curve is not nistp384") }
+        var w = WireWriter()
+        w.string(keyType)
+        w.string(curve)
+        w.string(try r.string())
+        return w.data
     }
 
     /// Decodes `SEQUENCE { INTEGER r, INTEGER s }` into unsigned magnitudes.

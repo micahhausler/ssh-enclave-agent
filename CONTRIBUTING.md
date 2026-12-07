@@ -32,7 +32,7 @@ A manual `serve` check stops the installed LaunchAgent first, because the agent 
 ## Layout
 
 - `Sources/ssh-enclave-agent/main.swift`: flags and the `public-key` and `serve` commands.
-- `Sources/EnclaveAgent/`: the library: wire encoding, the P-384 key and signature format, certificate parsing, the agent protocol, the Secure Enclave signer, and the socket server.
+- `Sources/EnclaveAgent/`: the library: wire encoding, the key signer and agent protocols, the P-384 key type, certificate parsing with one entry per supported certificate type, the Secure Enclave signer, and the socket server.
 - `Tests/EnclaveAgentTests/`: unit and integration tests, with software signers in `Support.swift`.
 - `contrib/`: the LaunchAgent plist template and the `gpg.ssh.program` wrapper for commit signing.
 

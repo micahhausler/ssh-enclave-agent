@@ -103,7 +103,7 @@ struct TwoKeys {
     let a = SoftwareP384Signer(), b = SoftwareP384Signer()
     let agent = try Agent(keys: [AgentKey(signer: b, comment: "key-b"), AgentKey(signer: a, comment: "key-a")])
     #expect(agent.authorizedKeysLines == [
-        P384Key.authorizedKeysLine(blob: try P384Key.publicKeyBlob(x963: b.publicPoint), comment: "key-b"),
-        P384Key.authorizedKeysLine(blob: try P384Key.publicKeyBlob(x963: a.publicPoint), comment: "key-a"),
+        AgentKey.authorizedKeysLine(keyType: P384Key.keyType, blob: try P384Key.publicKeyBlob(x963: b.publicPoint), comment: "key-b"),
+        AgentKey.authorizedKeysLine(keyType: P384Key.keyType, blob: try P384Key.publicKeyBlob(x963: a.publicPoint), comment: "key-a"),
     ])
 }

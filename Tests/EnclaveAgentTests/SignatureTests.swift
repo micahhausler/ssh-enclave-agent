@@ -70,7 +70,7 @@ func badPointsRejected(prefix: UInt8, size: Int) {
 @Test func authorizedKeysLineFormat() throws {
     let signer = SoftwareP384Signer()
     let blob = try P384Key.publicKeyBlob(x963: signer.publicPoint)
-    let line = P384Key.authorizedKeysLine(blob: blob, comment: "ssh-p384")
+    let line = AgentKey.authorizedKeysLine(keyType: P384Key.keyType, blob: blob, comment: "ssh-p384")
     #expect(line == "ecdsa-sha2-nistp384 \(blob.base64EncodedString()) ssh-p384")
 }
 

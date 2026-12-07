@@ -1,18 +1,36 @@
 import Foundation
 
-/// An `ecdsa-sha2-nistp384-cert-v01@openssh.com` certificate (PROTOCOL.certkeys).
+/// A certificate type and the reader for its public key fields.
+struct CertificateType: Sendable {
+    let name: String
+    /// Reads the key fields after the nonce and returns the plain public key blob.
+    let readPublicKey: @Sendable (inout WireReader) throws -> Data
+}
+
+/// An OpenSSH certificate of a supported type (PROTOCOL.certkeys).
 public struct SSHCertificate: Equatable, Sendable {
+    // One entry per supported certificate type.
+    static let supportedTypes: [CertificateType] = [
+        CertificateType(name: P384Key.certType, readPublicKey: P384Key.readCertificateKey),
+    ]
+
+    static func supportedType(named name: some StringProtocol) -> CertificateType? {
+        supportedTypes.first { $0.name == name }
+    }
+
     public let blob: Data
-    public let publicPoint: Data
+    /// The certified key as a plain public key blob.
+    public let publicKeyBlob: Data
     public let validAfter: UInt64
     public let validBefore: UInt64
 
     public init(blob: Data) throws {
         var r = WireReader(blob)
-        guard try r.text() == P384Key.certType else { throw WireError.malformed("not a P-384 certificate") }
+        guard let type = Self.supportedType(named: try r.text()) else {
+            throw WireError.malformed("unsupported certificate type")
+        }
         _ = try r.string() // nonce
-        guard try r.text() == P384Key.curve else { throw WireError.malformed("curve is not nistp384") }
-        publicPoint = try r.string()
+        publicKeyBlob = try type.readPublicKey(&r)
         _ = try r.uint64() // serial
         _ = try r.uint32() // type
         _ = try r.string() // key id
@@ -41,7 +59,7 @@ public func readCertificates(path: String) -> [SSHCertificate] {
     guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return [] }
     return text.split(whereSeparator: \.isNewline).compactMap { line in
         let fields = line.split(separator: " ")
-        guard fields.count >= 2, fields[0] == P384Key.certType,
+        guard fields.count >= 2, SSHCertificate.supportedType(named: fields[0]) != nil,
               let blob = Data(base64Encoded: String(fields[1])) else { return nil }
         return try? SSHCertificate(blob: blob)
     }

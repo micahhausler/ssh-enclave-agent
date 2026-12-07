@@ -11,7 +11,7 @@ let nowSeconds = UInt64(fixedNow.timeIntervalSince1970)
     let blob = try makeCert(point: signer.publicPoint, validAfter: 10, validBefore: 20)
     let cert = try SSHCertificate(blob: blob)
     #expect(cert.blob == blob)
-    #expect(cert.publicPoint == signer.publicPoint)
+    #expect(cert.publicKeyBlob == (try signer.publicKeyBlob))
     #expect(cert.validAfter == 10)
     #expect(cert.validBefore == 20)
 }
@@ -104,6 +104,47 @@ let nowSeconds = UInt64(fixedNow.timeIntervalSince1970)
     #expect(try parseIdentities(agent.handle(Data([11]))).count == 1)
     box.certs = [try SSHCertificate(blob: blob)]
     #expect(try parseIdentities(agent.handle(Data([11]))).count == 2)
+}
+
+@Test func rejectsUnsupportedCertificateType() throws {
+    let blob = try makeCert(point: SoftwareP384Signer().publicPoint)
+    let otherType = "ecdsa-sha2-nistp256-cert-v01@openssh.com"
+    var w = WireWriter()
+    w.string(otherType)
+    let renamed = w.data + blob.dropFirst(4 + P384Key.certType.utf8.count)
+
+    #expect(SSHCertificate.supportedTypes.map(\.name) == [P384Key.certType])
+    #expect(SSHCertificate.supportedType(named: otherType) == nil)
+    #expect(throws: WireError.malformed("unsupported certificate type")) { try SSHCertificate(blob: renamed) }
+
+    let scratch = try Scratch()
+    let file = scratch.path("key-cert.pub")
+    try ["\(otherType) \(renamed.base64EncodedString()) test", certLine(blob)].joined(separator: "\n")
+        .write(toFile: file, atomically: true, encoding: .utf8)
+    #expect(readCertificates(path: file).map(\.blob) == [blob])
+}
+
+@Test func matchesCertificateByPublicKeyBlob() throws {
+    struct BlobSigner: KeySigner {
+        let keyType = "test-key-type"
+        let publicKeyBlob: Data
+        func sign(_ data: Data) throws -> Data { Data("signature".utf8) }
+    }
+    let blob = try makeCert(point: SoftwareP384Signer().publicPoint)
+    let cert = try SSHCertificate(blob: blob)
+    let agent = try Agent(
+        signer: BlobSigner(publicKeyBlob: cert.publicKeyBlob),
+        comment: "test-key",
+        certificates: { [cert] },
+        now: { fixedNow }
+    )
+
+    #expect(try parseIdentities(agent.handle(Data([11]))).map(\.0) == [cert.publicKeyBlob, blob])
+    let reply = request {
+        $0.byte(14)
+        $0.string("signature")
+    }
+    #expect(agent.handle(signRequest(blob: blob, data: Data("x".utf8))) == reply)
 }
 
 final class Box: @unchecked Sendable {
