@@ -1,0 +1,3 @@
+#!/bin/sh
+# gpg.ssh.program for git: ssh-keygen with ssh-enclave-agent as the agent
+SSH_AUTH_SOCK="$HOME/.ssh/enclave-agent.sock" exec ssh-keygen "$@"
