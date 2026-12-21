@@ -93,11 +93,14 @@ public final class Agent: Sendable {
 
     public var authorizedKeysLines: [String] { keys.map(\.authorizedKeysLine) }
 
-    /// Each key with its currently valid certificates.
-    func offered() -> [(key: AgentKey, certs: [Data])] {
-        let date = now()
-        let valid = certificates().filter { $0.isValid(at: date) }
-        return keys.map { key in (key, valid.filter { $0.publicKeyBlob == key.blob }.map(\.blob)) }
+    private func key(for cert: SSHCertificate) -> AgentKey? {
+        keys.first { $0.blob == cert.publicKeyBlob }
+    }
+
+    /// Why `cert` isn't offered, or nil when it is.
+    private func problem(with cert: SSHCertificate, at date: Date) -> String? {
+        guard let key = key(for: cert) else { return "certificate for no served key" }
+        return cert.invalidity(at: date).map { "certificate for \(key.comment) \($0)" }
     }
 
     /// Handles one request body (without its length prefix) and returns the reply body.
@@ -129,28 +132,50 @@ public final class Agent: Sendable {
     private var failure: Data { Data([AgentMessage.failure]) }
 
     private func identities() -> Data {
-        let entries = offered()
+        let date = now()
+        let loaded = certificates()
+        var usable: [SSHCertificate] = [], problems: [String] = []
+        for cert in loaded {
+            if let problem = problem(with: cert, at: date) { problems.append(problem) } else { usable.append(cert) }
+        }
+        log((["listed keys: \(keys.count), certificates: \(usable.count) of \(loaded.count)"] + problems)
+            .joined(separator: "; "))
+
         var w = WireWriter()
         w.byte(AgentMessage.identitiesAnswer)
-        w.uint32(UInt32(entries.reduce(0) { $0 + 1 + $1.certs.count }))
-        for (key, certs) in entries {
+        w.uint32(UInt32(keys.count + usable.count))
+        for key in keys {
             w.string(key.blob)
             w.string(key.comment)
-            for cert in certs {
-                w.string(cert)
+            for cert in usable where cert.publicKeyBlob == key.blob {
+                w.string(cert.blob)
                 w.string("\(key.comment) certificate")
             }
         }
         return w.data
     }
 
-    private func sign(blob: Data, data: Data) -> Data {
-        let key = keys.first { $0.blob == blob }
-            ?? offered().first { $0.certs.contains(blob) }?.key
-        guard let key else {
-            log("sign request for an unknown key")
-            return failure
+    /// The key named by `blob`, directly or through an offered certificate. Logs only labels and dates, because `blob` is client input.
+    private func signingKey(for blob: Data) -> AgentKey? {
+        if let key = keys.first(where: { $0.blob == blob }) { return key }
+        guard let cert = try? SSHCertificate(blob: blob), let key = key(for: cert) else {
+            log("refused to sign: unknown key")
+            return nil
         }
+        // The dates come from the client's copy, so say when the file doesn't have it.
+        let problems = [
+            cert.invalidity(at: now()),
+            certificates().contains(cert) ? nil : "is not in the certificate file",
+        ].compactMap { $0 }
+        guard problems.isEmpty else {
+            log("refused to sign: certificate for \(key.comment) \(problems.joined(separator: " and "))")
+            return nil
+        }
+        return key
+    }
+
+    private func sign(blob: Data, data: Data) -> Data {
+        guard let key = signingKey(for: blob) else { return failure }
         let sig: Data
         do {
             sig = try key.signer.sign(data)

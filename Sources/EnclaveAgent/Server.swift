@@ -60,7 +60,7 @@ public final class Server: @unchecked Sendable {
             Darwin.close(fd)
             throw ServerError.system("bind", code)
         }
-        guard listen(fd, 16) == 0 else {
+        guard listen(fd, 128) == 0 else {
             let code = errno
             Darwin.close(fd)
             throw ServerError.system("listen", code)

@@ -9,6 +9,9 @@ struct CertificateType: Sendable {
 
 /// An OpenSSH certificate of a supported type (PROTOCOL.certkeys).
 public struct SSHCertificate: Equatable, Sendable {
+    /// SSH2_CERT_TYPE_USER
+    static let userType: UInt32 = 1
+
     // One entry per supported certificate type.
     static let supportedTypes: [CertificateType] = [
         CertificateType(name: P384Key.certType, readPublicKey: P384Key.readCertificateKey),
@@ -32,7 +35,7 @@ public struct SSHCertificate: Equatable, Sendable {
         _ = try r.string() // nonce
         publicKeyBlob = try type.readPublicKey(&r)
         _ = try r.uint64() // serial
-        _ = try r.uint32() // type
+        guard try r.uint32() == Self.userType else { throw WireError.malformed("not a user certificate") }
         _ = try r.string() // key id
         _ = try r.string() // principals
         validAfter = try r.uint64()
@@ -46,21 +49,42 @@ public struct SSHCertificate: Equatable, Sendable {
         self.blob = blob
     }
 
-    public func isValid(at date: Date) -> Bool {
+    public func isValid(at date: Date) -> Bool { invalidity(at: date) == nil }
+
+    /// Why the certificate isn't valid at `date`, or nil when it is.
+    func invalidity(at date: Date) -> String? {
         let t = date.timeIntervalSince1970
-        guard t >= 0 else { return false }
-        let now = UInt64(t)
-        return validAfter <= now && now < validBefore
+        if t < 0 || UInt64(t) < validAfter { return "is not valid until \(Self.timestamp(validAfter))" }
+        if UInt64(t) >= validBefore { return "expired at \(Self.timestamp(validBefore))" }
+        return nil
+    }
+
+    private static func timestamp(_ seconds: UInt64) -> String {
+        Date(timeIntervalSince1970: TimeInterval(seconds)).formatted(Date.ISO8601FormatStyle())
     }
 }
 
 /// Reads `<type> <base64> [comment]` lines, as in an OpenSSH `-cert.pub` file.
-public func readCertificates(path: String) -> [SSHCertificate] {
-    guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return [] }
-    return text.split(whereSeparator: \.isNewline).compactMap { line in
-        let fields = line.split(separator: " ")
-        guard fields.count >= 2, SSHCertificate.supportedType(named: fields[0]) != nil,
-              let blob = Data(base64Encoded: String(fields[1])) else { return nil }
+/// Logs an unreadable file and the number of unusable lines, but no file contents.
+public func readCertificates(path: String, log: (String) -> Void = { _ in }) -> [SSHCertificate] {
+    let file: Data
+    do {
+        file = try Data(contentsOf: URL(fileURLWithPath: path))
+    } catch {
+        log("can't read \(path): \(error.localizedDescription)")
+        return []
+    }
+    // Bytes, because a comment may not be UTF-8.
+    let lines = file.split { $0 == UInt8(ascii: "\n") || $0 == UInt8(ascii: "\r") }
+        .map { $0.split { $0 == UInt8(ascii: " ") || $0 == UInt8(ascii: "\t") } }
+        .filter { !$0.isEmpty && $0[0].first != UInt8(ascii: "#") }
+    let certs = lines.compactMap { fields -> SSHCertificate? in
+        guard fields.count >= 2, SSHCertificate.supportedType(named: String(decoding: fields[0], as: UTF8.self)) != nil,
+              let blob = Data(base64Encoded: fields[1]) else { return nil }
         return try? SSHCertificate(blob: blob)
     }
+    if certs.count < lines.count {
+        log("unusable certificate lines in \(path): \(lines.count - certs.count) of \(lines.count)")
+    }
+    return certs
 }

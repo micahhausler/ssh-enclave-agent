@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import Testing
@@ -301,4 +302,82 @@ func dropsAndLogsMessagesOfABadLength(length: Int) throws {
     #expect(try run("/usr/bin/ssh-add", ["-L"], env: env).status == 0)
     #expect(running.stop())
     #expect(logs.lines.isEmpty)
+}
+
+@Test func holdsManyPendingConnections() throws {
+    let scratch = try Scratch()
+    let socket = scratch.path("a.sock")
+    let server = Server(agent: try Agent(signer: SoftwareP384Signer(), comment: "test-key"), path: socket)
+    try server.bind()
+    let clients = (0..<40).map { _ in connectClient(socket) }
+    #expect(clients.allSatisfy { $0 >= 0 })
+    clients.filter { $0 >= 0 }.forEach { Darwin.close($0) }
+    server.close()
+    try server.serve()
+}
+
+/// Sends one request on a connected socket and returns the reply body.
+func roundTrip(_ fd: Int32, _ body: Data) throws -> Data {
+    var w = WireWriter()
+    w.string(body)
+    let stream = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+    try stream.write(contentsOf: w.data)
+    let read = { (count: Int) -> Data in
+        var got = Data()
+        while got.count < count {
+            guard let part = try stream.read(upToCount: count - got.count), !part.isEmpty else { throw WireError.truncated }
+            got += part
+        }
+        return got
+    }
+    var header = WireReader(try read(4))
+    return try read(Int(header.uint32()))
+}
+
+@Test func servesConcurrentClients() throws {
+    let scratch = try Scratch()
+    let socket = scratch.path("a.sock")
+    let signers = [SoftwareP384Signer(), SoftwareP384Signer()]
+    let agent = try Agent(keys: [
+        AgentKey(signer: signers[0], comment: "key-a"),
+        AgentKey(signer: signers[1], comment: "key-b"),
+    ])
+    let running = try Running(Server(agent: agent, path: socket))
+
+    let failures = LogLines()
+    let firstReply = DispatchGroup(), finished = DispatchGroup()
+    for client in 0..<12 {
+        firstReply.enter()
+        finished.enter()
+        Thread.detachNewThread {
+            defer { finished.leave() }
+            let fd = connectClient(socket)
+            defer { Darwin.close(fd) }
+            // Several requests share one connection.
+            for round in 0..<5 {
+                do {
+                    let ids = try parseIdentities(roundTrip(fd, Data([11])))
+                    let i = (client + round) % 2
+                    let message = Data("client \(client) round \(round)".utf8)
+                    let sig = try parseSignature(roundTrip(fd, signRequest(blob: ids[i].0, data: message)))
+                    if ids.count != 2 || !signers[i].key.publicKey.isValidSignature(sig, for: SHA384.hash(data: message)) {
+                        failures.append("client \(client) round \(round) got a bad reply")
+                    }
+                } catch {
+                    failures.append("client \(client) round \(round): \(error)")
+                }
+                // Every client holds its connection until all have a reply.
+                if round == 0 {
+                    firstReply.leave()
+                    if firstReply.wait(timeout: .now() + 10) != .success {
+                        failures.append("client \(client) was not served alongside the others")
+                    }
+                }
+            }
+        }
+    }
+    #expect(finished.wait(timeout: .now() + 60) == .success)
+    #expect(failures.lines.isEmpty)
+    #expect(running.stop())
+    #expect(running.error == nil)
 }

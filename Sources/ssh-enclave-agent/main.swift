@@ -59,7 +59,7 @@ do {
     let paths = certPaths
     let agent = try Agent(
         keys: keys,
-        certificates: { paths.flatMap(readCertificates(path:)) },
+        certificates: { paths.flatMap { readCertificates(path: $0, log: log) } },
         log: log
     )
     if command == "serve" {

@@ -17,11 +17,13 @@ struct SoftwareP384Signer: P384Signer {
 
 let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
 
-/// A user certificate for `point`, signed by a throwaway P-256 CA.
+/// A certificate for `point`, signed by a throwaway P-256 CA.
 func makeCert(
     point: Data,
+    type: UInt32 = SSHCertificate.userType,
     validAfter: UInt64 = 0,
     validBefore: UInt64 = .max,
+    keyID: String = "test",
     principals: [String] = ["someone"],
     ca: P256.Signing.PrivateKey = P256.Signing.PrivateKey()
 ) throws -> Data {
@@ -39,8 +41,8 @@ func makeCert(
     w.string(P384Key.curve)
     w.string(point)
     w.uint64(1)
-    w.uint32(1)
-    w.string("test")
+    w.uint32(type)
+    w.string(keyID)
     w.string(names.data)
     w.uint64(validAfter)
     w.uint64(validBefore)

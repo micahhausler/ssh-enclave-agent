@@ -155,3 +155,104 @@ final class Box: @unchecked Sendable {
         set { lock.withLock { value = newValue } }
     }
 }
+
+@Test func rejectsHostCertificate() throws {
+    let blob = try makeCert(point: SoftwareP384Signer().publicPoint, type: 2)
+    #expect(throws: WireError.malformed("not a user certificate")) { try SSHCertificate(blob: blob) }
+}
+
+@Test func readsGoodLinesBesideBadBytes() throws {
+    let point = SoftwareP384Signer().publicPoint
+    let spaced = try makeCert(point: point), tabbed = try makeCert(point: point), bare = try makeCert(point: point)
+    let latin1 = Data("caf".utf8) + Data([0xe9])
+    let file = try Scratch()
+    let path = file.path("key-cert.pub")
+    let lines = [
+        latin1,
+        Data(certLine(spaced, comment: "").utf8) + latin1,
+        Data("\(P384Key.certType)\t\(tabbed.base64EncodedString())\ttabs".utf8),
+        Data("\(P384Key.certType) \(bare.base64EncodedString())".utf8),
+    ]
+    try Data(lines.joined(separator: Data("\r\n".utf8))).write(to: URL(fileURLWithPath: path))
+    #expect(readCertificates(path: path).map(\.blob) == [spaced, tabbed, bare])
+}
+
+@Test func listingLogsCertificateCountsAndProblems() throws {
+    let signer = SoftwareP384Signer()
+    let good = try SSHCertificate(blob: makeCert(point: signer.publicPoint))
+    let expired = try SSHCertificate(blob: makeCert(point: signer.publicPoint, validBefore: nowSeconds))
+    let box = Box(), logs = LogLines()
+    let agent = try makeAgent(signer, certificates: { box.certs }, log: logs.append)
+
+    for certs in [[], [good], [expired]] {
+        box.certs = certs
+        _ = agent.handle(Data([11]))
+    }
+    #expect(logs.lines == [
+        "listed keys: 1, certificates: 0 of 0",
+        "listed keys: 1, certificates: 1 of 1",
+        "listed keys: 1, certificates: 0 of 1; certificate for test-key expired at 2027-01-15T08:00:00Z",
+    ])
+}
+
+@Test func unusableCertificateFilesAreLogged() throws {
+    let point = SoftwareP384Signer().publicPoint
+    let good = try makeCert(point: point)
+    let scratch = try Scratch()
+    let path = scratch.path("key-cert.pub")
+    let read = { () -> (certs: [Data], logs: [String]) in
+        let logs = LogLines()
+        return (readCertificates(path: path, log: logs.append).map(\.blob), logs.lines)
+    }
+
+    let missing = read()
+    #expect(missing.certs.isEmpty)
+    #expect(missing.logs.count == 1)
+    #expect(missing.logs.first?.hasPrefix("can't read \(path): ") == true)
+
+    let cases: [(lines: [String], bad: Int, total: Int)] = [
+        ([], 0, 0),
+        (["# comment", "", " \t", certLine(good)], 0, 1),
+        ([certLine(try makeCert(point: point, type: 2))], 1, 1),
+        (["# comment", certLine(good.dropLast()), "secret text", certLine(good)], 2, 3),
+    ]
+    for (lines, bad, total) in cases {
+        try lines.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+        let result = read()
+        #expect(result.certs == (total > bad ? [good] : []))
+        #expect(result.logs == (bad == 0 ? [] : ["unusable certificate lines in \(path): \(bad) of \(total)"]))
+    }
+}
+
+@Test func refusedCertificateLogsWhy() throws {
+    let signer = SoftwareP384Signer()
+    let point = signer.publicPoint
+    let expired = try makeCert(point: point, validBefore: nowSeconds)
+    let cases: [(blob: Data, inFile: Bool, reason: String)] = [
+        (expired, true, "certificate for test-key expired at 2027-01-15T08:00:00Z"),
+        (expired, false, "certificate for test-key expired at 2027-01-15T08:00:00Z and is not in the certificate file"),
+        (try makeCert(point: point, validAfter: nowSeconds + 60), true, "certificate for test-key is not valid until 2027-01-15T08:01:00Z"),
+        (try makeCert(point: point), false, "certificate for test-key is not in the certificate file"),
+        (try makeCert(point: SoftwareP384Signer().publicPoint), true, "unknown key"),
+        (Data("\nforged line".utf8), false, "unknown key"),
+    ]
+    for (blob, inFile, reason) in cases {
+        let certs = inFile ? [try SSHCertificate(blob: blob)] : []
+        let logs = LogLines()
+        let agent = try makeAgent(signer, certificates: { certs }, log: logs.append)
+        #expect(agent.handle(signRequest(blob: blob, data: Data("x".utf8))) == Data([5]))
+        #expect(logs.lines == ["refused to sign: \(reason)"])
+    }
+}
+
+@Test(arguments: [UInt64(0), nowSeconds + 1, .max])
+func certificateTextStaysOutOfTheLog(validAfter: UInt64) throws {
+    let signer = SoftwareP384Signer()
+    let forged = "x\nsigned 32 bytes with test-key"
+    let blob = try makeCert(point: signer.publicPoint, validAfter: validAfter, keyID: forged, principals: [forged])
+    let logs = LogLines()
+    let agent = try makeAgent(signer, log: logs.append)
+    #expect(agent.handle(signRequest(blob: blob, data: Data("x".utf8))) == Data([5]))
+    #expect(logs.lines.count == 1)
+    #expect(logs.lines.allSatisfy { !$0.contains("signed 32") && !$0.contains("\n") })
+}
