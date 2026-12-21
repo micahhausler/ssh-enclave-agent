@@ -248,32 +248,57 @@ final class Running: @unchecked Sendable {
     }
 }
 
-@Test func dropsOversizedMessages() throws {
-    let scratch = try Scratch()
-    let socket = scratch.path("a.sock")
-    let agent = try Agent(signer: SoftwareP384Signer(), comment: "test-key")
-    let running = try Running(Server(agent: agent, path: socket))
-
+/// Returns a client socket connected to `path`, or -1 with `errno` set.
+func connectClient(_ path: String) -> Int32 {
     let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-    defer { Darwin.close(fd) }
     var addr = sockaddr_un()
     addr.sun_family = sa_family_t(AF_UNIX)
     withUnsafeMutableBytes(of: &addr.sun_path) { buf in
-        buf.copyBytes(from: socket.utf8)
-        buf[socket.utf8.count] = 0
+        buf.copyBytes(from: path.utf8)
+        buf[path.utf8.count] = 0
     }
     let rc = withUnsafePointer(to: &addr) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
             connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
         }
     }
-    try #require(rc == 0)
+    if rc == 0 { return fd }
+    let code = errno
+    Darwin.close(fd)
+    errno = code
+    return -1
+}
+
+@Test(arguments: [0, Server.maxMessage + 1])
+func dropsAndLogsMessagesOfABadLength(length: Int) throws {
+    let scratch = try Scratch()
+    let socket = scratch.path("a.sock")
+    let logs = LogLines()
+    let agent = try Agent(signer: SoftwareP384Signer(), comment: "test-key")
+    let running = try Running(Server(agent: agent, path: socket, log: logs.append))
+
+    let fd = connectClient(socket)
+    try #require(fd >= 0)
+    defer { Darwin.close(fd) }
 
     var w = WireWriter()
-    w.uint32(UInt32(Server.maxMessage + 1))
+    w.uint32(UInt32(length))
     w.byte(11)
     _ = w.data.withUnsafeBytes { write(fd, $0.baseAddress!, $0.count) }
     var b: UInt8 = 0
-    #expect(read(fd, &b, 1) == 0)
+    #expect(read(fd, &b, 1) <= 0)
     #expect(running.stop())
+    #expect(logs.lines == ["closed a connection that sent a message of \(length) bytes"])
+}
+
+@Test func disconnectLogsNothing() throws {
+    let scratch = try Scratch()
+    let socket = scratch.path("a.sock")
+    let logs = LogLines()
+    let agent = try Agent(signer: SoftwareP384Signer(), comment: "test-key")
+    let running = try Running(Server(agent: agent, path: socket, log: logs.append))
+    let env = ["SSH_AUTH_SOCK": socket, "HOME": scratch.dir.path, "PATH": "/usr/bin:/bin"]
+    #expect(try run("/usr/bin/ssh-add", ["-L"], env: env).status == 0)
+    #expect(running.stop())
+    #expect(logs.lines.isEmpty)
 }

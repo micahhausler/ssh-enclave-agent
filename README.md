@@ -68,6 +68,9 @@ Setup needs macOS 14 or later on a Mac with a Secure Enclave (Apple silicon or T
    launchctl kickstart -k gui/$(id -u)/com.micahhausler.ssh-enclave-agent
    ```
 
+   An identity deleted and recreated under the same label holds a new key.
+   The agent refuses to sign with it until a restart, and step 3 exports its new public key.
+
 5. **Point ssh at the agent.**
    `SSH_AUTH_SOCK` keeps pointing at the default agent, and a Host block in `~/.ssh/config` names this agent for the hosts that trust the key:
 

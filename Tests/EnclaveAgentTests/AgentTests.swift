@@ -6,9 +6,10 @@ import Testing
 
 func makeAgent(
     _ signer: SoftwareP384Signer = SoftwareP384Signer(),
-    certificates: @escaping @Sendable () -> [SSHCertificate] = { [] }
+    certificates: @escaping @Sendable () -> [SSHCertificate] = { [] },
+    log: @escaping @Sendable (String) -> Void = { _ in }
 ) throws -> Agent {
-    try Agent(signer: signer, comment: "test-key", certificates: certificates, now: { fixedNow })
+    try Agent(signer: signer, comment: "test-key", certificates: certificates, now: { fixedNow }, log: log)
 }
 
 @Test func listsTheKey() throws {
@@ -60,8 +61,9 @@ func unsupportedMessagesFail(type: UInt8) throws {
     #expect(agent.handle(lock) == Data([5]))
 }
 
-@Test func extensionsFail() throws {
-    let agent = try makeAgent()
+@Test func extensionsFailAndLogNothing() throws {
+    let logs = LogLines()
+    let agent = try makeAgent(log: logs.append)
     let bind = request {
         $0.byte(27)
         $0.string("session-bind@openssh.com")
@@ -70,9 +72,10 @@ func unsupportedMessagesFail(type: UInt8) throws {
     #expect(agent.handle(bind) == Data([5]))
     let query = request {
         $0.byte(27)
-        $0.string("query")
+        $0.string("query\nsigned 32 bytes with test-key")
     }
     #expect(agent.handle(query) == Data([5]))
+    #expect(logs.lines.isEmpty)
 }
 
 @Test func truncatedRequestsFail() throws {
@@ -90,4 +93,15 @@ func unsupportedMessagesFail(type: UInt8) throws {
         func signDER(_ data: Data) throws -> Data { Data() }
     }
     #expect(throws: WireError.self) { try Agent(signer: BadSigner(), comment: "bad") }
+}
+
+@Test func failedSignatureFailsAndLogsWhy() throws {
+    struct FailingSigner: P384Signer {
+        let publicPoint = SoftwareP384Signer().publicPoint
+        func signDER(_ data: Data) throws -> Data { throw EnclaveSignerError.security("token is gone") }
+    }
+    let logs = LogLines()
+    let agent = try Agent(signer: FailingSigner(), comment: "test-key", log: logs.append)
+    #expect(agent.handle(signRequest(blob: agent.keyBlob, data: Data("x".utf8))) == Data([5]))
+    #expect(logs.lines == ["signing with test-key failed: token is gone"])
 }

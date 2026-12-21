@@ -112,9 +112,9 @@ public final class Agent: Sendable {
                 let blob = try r.string()
                 let data = try r.string()
                 _ = try r.uint32() // flags
-                return try sign(blob: blob, data: data)
+                return sign(blob: blob, data: data)
             case AgentMessage.extension:
-                log("unsupported extension \(try r.text())")
+                // ssh sends session-bind on every connection.
                 return failure
             default:
                 log("unsupported message \(type)")
@@ -144,14 +144,20 @@ public final class Agent: Sendable {
         return w.data
     }
 
-    private func sign(blob: Data, data: Data) throws -> Data {
+    private func sign(blob: Data, data: Data) -> Data {
         let key = keys.first { $0.blob == blob }
             ?? offered().first { $0.certs.contains(blob) }?.key
         guard let key else {
             log("sign request for an unknown key")
             return failure
         }
-        let sig = try key.signer.sign(data)
+        let sig: Data
+        do {
+            sig = try key.signer.sign(data)
+        } catch {
+            log("signing with \(key.comment) failed: \(error)")
+            return failure
+        }
         log("signed \(data.count) bytes with \(key.comment)")
         var w = WireWriter()
         w.byte(AgentMessage.signResponse)
