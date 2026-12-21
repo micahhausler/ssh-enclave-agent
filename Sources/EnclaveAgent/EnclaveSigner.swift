@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 
 public enum EnclaveSignerError: Error, CustomStringConvertible {
@@ -22,31 +23,39 @@ public enum EnclaveSignerError: Error, CustomStringConvertible {
 }
 
 /// A P-384 key held by a CryptoTokenKit token, such as an `sc_auth` Secure Enclave identity.
-public final class EnclaveSigner: P384Signer, @unchecked Sendable {
-    private let label: String
-    private let lock = NSLock()
-    private var key: SecKey
+public final class EnclaveSigner: P384Signer {
+    private let handle: KeyHandle<SecKey>
     public let publicPoint: Data
 
-    public init(label: String) throws {
-        self.label = label
-        key = try Self.lookup(label: label)
+    public convenience init(label: String, log: @escaping @Sendable (String) -> Void = { _ in }) throws {
+        try self.init(label: label, context: nil, log: log)
+    }
+
+    init(label: String, context: LAContext?, log: @escaping @Sendable (String) -> Void) throws {
+        let key = try Self.lookup(label: label, context: context)
         var err: Unmanaged<CFError>?
         guard let pub = SecKeyCopyPublicKey(key),
               let point = SecKeyCopyExternalRepresentation(pub, &err) as Data? else {
             throw EnclaveSignerError.security("could not read public key: \(String(describing: err?.takeRetainedValue()))")
         }
         publicPoint = point
+        handle = KeyHandle(
+            key,
+            lookup: { try Self.lookupAgain(label: label, context: context, expecting: point) },
+            sign: { SecKeyCreateSignature($0, .ecdsaSignatureMessageX962SHA384, $1 as CFData, &$2) as Data? },
+            log: { log("\(label): \($0)") }
+        )
     }
 
-    private static func lookup(label: String) throws -> SecKey {
-        let query: [String: Any] = [
+    private static func lookup(label: String, context: LAContext?) throws -> SecKey {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassKey,
             kSecAttrAccessGroup as String: "com.apple.token",
             kSecReturnRef as String: true,
             kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitAll,
         ]
+        if let context { query[kSecUseAuthenticationContext as String] = context }
         var out: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &out)
         guard status == errSecSuccess || status == errSecItemNotFound else {
@@ -73,24 +82,22 @@ public final class EnclaveSigner: P384Signer, @unchecked Sendable {
         return value == (kSecAttrKeyClassPrivate as String)
     }
 
-    /// ctkd relaunches the token extension when idle, which can leave a held key reference unusable.
-    public func signDER(_ data: Data) throws -> Data {
-        let current = lock.withLock { key }
-        if let sig = try? Self.sign(current, data) { return sig }
-        let fresh = try Self.lookup(label: label)
-        guard let pub = SecKeyCopyPublicKey(fresh),
-              SecKeyCopyExternalRepresentation(pub, nil) as Data? == publicPoint else {
-            throw EnclaveSignerError.security("key \"\(label)\" changed since the agent started")
+    private static func lookupAgain(label: String, context: LAContext?, expecting point: Data) throws -> SecKey {
+        let fresh: SecKey
+        do {
+            fresh = try lookup(label: label, context: context)
+        } catch EnclaveSignerError.notFound {
+            throw EnclaveSignerError.security("the key that was there at startup is no longer found")
         }
-        lock.withLock { key = fresh }
-        return try Self.sign(fresh, data)
+        guard let pub = SecKeyCopyPublicKey(fresh),
+              SecKeyCopyExternalRepresentation(pub, nil) as Data? == point else {
+            throw EnclaveSignerError.security("the key changed since the agent started; restart the agent to use the new one")
+        }
+        return fresh
     }
 
-    private static func sign(_ key: SecKey, _ data: Data) throws -> Data {
-        var err: Unmanaged<CFError>?
-        guard let sig = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA384, data as CFData, &err) as Data? else {
-            throw EnclaveSignerError.security("signing failed: \(String(describing: err?.takeRetainedValue()))")
-        }
-        return sig
+    /// ctkd relaunches the token extension when idle, which can leave a held key reference unusable.
+    public func signDER(_ data: Data) throws -> Data {
+        try handle.signature(over: data)
     }
 }

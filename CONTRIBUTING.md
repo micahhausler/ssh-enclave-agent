@@ -13,6 +13,7 @@ For anything larger than a bug fix, open an issue first so the design is agreed 
 
 Building needs macOS 14 or later and Xcode or the Swift toolchain.
 The tests use CryptoKit software keys, so they need no Secure Enclave and run in CI on GitHub's macOS runners.
+One opt-in test signs with a real key, and it is skipped unless `SSH_ENCLAVE_AGENT_TEST_LABEL` is set.
 
 ```sh
 swift build
@@ -26,6 +27,19 @@ A change to the protocol, certificate handling, or key selection needs a manual 
 swift build -c release
 .build/release/ssh-enclave-agent public-key --label LABEL
 ```
+
+`public-key` never signs, so a change to signing or key lookup also runs the opt-in test, which signs once and verifies the result:
+
+```sh
+sc_auth create-ctk-identity -l github-com-micahhausler-ssh-enclave-test-key -k p-384-ne -t none
+SSH_ENCLAVE_AGENT_TEST_LABEL=github-com-micahhausler-ssh-enclave-test-key swift test --filter signsWithARealKey
+sc_auth list-ctk-identities
+sc_auth delete-ctk-identity -h HASH
+```
+
+`HASH` is the public key hash that the listing shows for that label.
+The label must name a throwaway key made with `-t none`.
+The test asks macOS to fail instead of prompting, but whether a `-t bio` key honors that is unconfirmed.
 
 A manual `serve` check stops the installed LaunchAgent first, because the agent always listens on `~/.ssh/enclave-agent.sock` and refuses to start while another agent holds it.
 
@@ -44,7 +58,8 @@ A manual `serve` check stops the installed LaunchAgent first, because the agent 
 - **Every key is named.** Each key comes from an explicit `--label`, and the agent has no default label.
 - **One socket.** The agent listens only on `~/.ssh/enclave-agent.sock`, and one agent serves every key.
 - **Comments are short markers.** Explanations go in the README or the pull request.
-- **Tests stay out of the keychain and `$HOME`.** Tests never use the Secure Enclave, the real keychain, `~/.ssh`, or the running agent.
+- **Tests stay out of the keychain and `$HOME`.** Tests never use the Secure Enclave, the real keychain, `~/.ssh`, or the running agent, except for the opt-in test, which looks up and signs with the one key its variable names.
+  No test creates or deletes an identity.
 
 ## Keep personal details out of the repo
 

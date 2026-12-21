@@ -170,7 +170,11 @@ public final class Server: @unchecked Sendable {
     private func handle(connection fd: Int32) {
         while let header = readExactly(fd, 4) {
             let length = header.reduce(0) { $0 << 8 | Int($1) }
-            guard length > 0, length <= Self.maxMessage, let body = readExactly(fd, length) else { return }
+            guard length > 0, length <= Self.maxMessage else {
+                log("closed a connection that sent a message of \(length) bytes")
+                return
+            }
+            guard let body = readExactly(fd, length) else { return }
             var w = WireWriter()
             w.string(agent.handle(body))
             guard writeAll(fd, w.data) else { return }

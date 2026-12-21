@@ -107,3 +107,11 @@ extension Agent {
     var keyBlob: Data { keys[0].blob }
     var authorizedKeysLine: String { keys[0].authorizedKeysLine }
 }
+
+/// Collects log lines from any thread.
+final class LogLines: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: [String] = []
+    var lines: [String] { lock.withLock { value } }
+    @Sendable func append(_ line: String) { lock.withLock { value.append(line) } }
+}

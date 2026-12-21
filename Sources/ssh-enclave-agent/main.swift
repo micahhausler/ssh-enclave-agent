@@ -12,7 +12,7 @@ serve listens on ~/.ssh/enclave-agent.sock.
 """
 
 func fail(_ msg: String) -> Never {
-    FileHandle.standardError.write(Data("ssh-enclave-agent: \(msg)\n".utf8))
+    try? FileHandle.standardError.write(contentsOf: Data("ssh-enclave-agent: \(msg)\n".utf8))
     exit(1)
 }
 
@@ -21,7 +21,7 @@ enum Log {
 }
 
 func log(_ msg: String) {
-    FileHandle.standardError.write(Data("\(Date().formatted(Log.timestamps)) \(msg)\n".utf8))
+    try? FileHandle.standardError.write(contentsOf: Data("\(Date().formatted(Log.timestamps)) \(msg)\n".utf8))
 }
 
 func expandTilde(_ path: String) -> String {
@@ -55,7 +55,7 @@ while !args.isEmpty {
 if labels.isEmpty { fail("\(command) needs --label\n\(usage)") }
 
 do {
-    let keys = try labels.map { try AgentKey(signer: EnclaveSigner(label: $0), comment: $0) }
+    let keys = try labels.map { try AgentKey(signer: EnclaveSigner(label: $0, log: log), comment: $0) }
     let paths = certPaths
     let agent = try Agent(
         keys: keys,
