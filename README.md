@@ -19,7 +19,7 @@ Currently, the agent serves no other key type:
 
 - P-256 keys already work through Apple's `ssh-keychain.dylib`, as `sk-ecdsa-sha2-nistp256` security keys.
 - P-521, RSA, and Ed25519 keys can't be non-exportable, because the Secure Enclave doesn't generate them.
-- Post-quantum keys need algorithms the Secure Enclave lacks, as [the protocol section](#the-agent-only-lists-keys-and-signs) explains.
+- Post-quantum keys need a signature type that the Secure Enclave can hold, and no OpenSSH release has one yet, as [the protocol section](#the-agent-only-lists-keys-and-signs) explains.
 
 ## Setup
 
@@ -68,6 +68,10 @@ Setup needs macOS 14 or later on a Mac with a Secure Enclave (Apple silicon or T
    launchctl kickstart -k gui/$(id -u)/com.micahhausler.ssh-enclave-agent
    ```
 
+   `kickstart` keeps the plist that launchd already loaded.
+   A plist from an older version is generated again with the `sed` command above, and then `launchctl bootout gui/$(id -u)/com.micahhausler.ssh-enclave-agent` and the `bootstrap` command load it.
+   The agent exits on a flag it doesn't take, so an outdated plist makes launchd restart it repeatedly.
+
    An identity deleted and recreated under the same label holds a new key.
    The agent refuses to sign with it until a restart, and step 3 exports its new public key.
 
@@ -93,7 +97,11 @@ The agent's flags and the ssh config cover certificates, several keys, and commi
 
 A certificate from an OpenSSH CA goes in `~/.ssh/enclave-cert.pub`, the file the LaunchAgent passes with `--cert`.
 The agent rereads that file on every request, so a CA that reissues short-lived certificates needs no agent restart, and an expired certificate is no longer offered.
-A line that doesn't parse as a complete certificate is skipped, so the key and any other certificates stay listed.
+A line that doesn't parse as a complete user certificate is skipped, so the key and any other certificates stay listed.
+Each listing logs the number of keys, how many of the certificates it read are offered, and why each of the others isn't.
+A file that can't be read, and the number of lines in it that aren't usable certificates, are logged too.
+An agent that serves no certificates runs without `--cert`, which avoids a log line about the missing file.
+The agent refuses to sign for a certificate that has expired or left the file, and logs which.
 Hosts that trust the CA accept the certificate, and hosts with the public key in `authorized_keys` accept the plain key.
 
 ### One socket serves multiple keys
@@ -140,6 +148,12 @@ Host host1.example.com host2.example.com
 ssh reads `~/.ssh/hosts.pub` and `~/.ssh/hosts-cert.pub` for the second block, and the agent signs with the key that matches.
 A `--cert` file can hold certificates for any of the keys, because the agent matches each certificate to its key by public key.
 
+### Forwarding this agent shares every key
+
+`ForwardAgent yes` on a host that uses this agent forwards this socket, so root on that host can request signatures from every key on it while the connection is open.
+Leaving `ForwardAgent` off for these hosts is recommended, and `ProxyJump` reaches a host behind another one without forwarding.
+A key made with `-t bio` makes each signature visible, because it waits for Touch ID.
+
 ### Commit signing
 
 git signs by running `gpg.ssh.program`, and `ssh-keygen` finds an agent only through `SSH_AUTH_SOCK`.
@@ -161,7 +175,10 @@ GitHub marks the commits verified once `~/.ssh/enclave.pub` is also added there 
 A signature comes from whichever key ssh asks for, directly or through one of its certificates.
 The agent refuses everything else, such as `ssh-add` adding a key or `ssh-add -d` removing one, and ssh works without those.
 
-Post-quantum keys aren't served yet, because OpenSSH's only post-quantum signature type, `ssh-mldsa44-ed25519@openssh.com`, needs ML-DSA-44 and Ed25519, and the Secure Enclave offers neither.
+Post-quantum keys aren't served yet.
+The Secure Enclave offers ML-DSA-65 and ML-DSA-87 from macOS 26, and it has no ML-DSA-44 or Ed25519.
+OpenSSH 10.6 supports only `ssh-mldsa44-ed25519`, which needs both of those, and 10.4 and 10.5 had it as an experimental type that was off by default.
+[OpenSSH's main branch](https://github.com/openssh/openssh-portable/blob/master/ssh-mldsa-ecdsa.c) adds `ssh-mldsa87-p384`, which the Secure Enclave could hold, but `sc_auth` can't create its ML-DSA half.
 
 ## License
 

@@ -20,6 +20,8 @@ swift build
 swift test
 ```
 
+CI also runs the tests under Thread Sanitizer, with `swift test --sanitize=thread --scratch-path .build/tsan`.
+
 The integration tests serve those software keys on a temporary socket and drive `/usr/bin/ssh-add` and `/usr/bin/ssh-keygen` against it.
 A change to the protocol, certificate handling, or key selection needs a manual check with a real Secure Enclave key before it merges:
 
@@ -54,7 +56,8 @@ A manual `serve` check stops the installed LaunchAgent first, because the agent 
 
 - **Protocol and crypto live in `Sources/EnclaveAgent/`.** `main.swift` reads flags, builds the agent, and starts the server.
 - **No dependencies.** The package uses only Apple's SDKs, and a new dependency needs a written reason in the pull request.
-- **Refuse rather than guess.** An unknown request, an unknown key, a malformed certificate, or an ambiguous label gets a failure or a startup error, not a best effort.
+- **Refuse rather than guess.** An unknown request, an unknown key, or an ambiguous label gets a failure or a startup error, not a best effort.
+  A certificate line that doesn't parse is skipped, and the agent refuses to sign for a certificate it doesn't offer.
 - **Every key is named.** Each key comes from an explicit `--label`, and the agent has no default label.
 - **One socket.** The agent listens only on `~/.ssh/enclave-agent.sock`, and one agent serves every key.
 - **Comments are short markers.** Explanations go in the README or the pull request.
