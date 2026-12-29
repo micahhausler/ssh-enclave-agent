@@ -20,6 +20,6 @@ Run `swift test` more than once after a change to `Server.swift` or the integrat
 - Ask before creating or deleting an sc_auth identity, even a throwaway one.
 - Tests call `/usr/bin/ssh-add` and `/usr/bin/ssh-keygen` by full path, because Homebrew's OpenSSH may come first on `PATH`.
 - `README.md` may hold `<!--@claude ...-->` notes from the user; resolve each one, remove the comment, and reread the file before every edit because the user edits it live.
-- The agent serves only `ecdsa-sha2-nistp384`; post-quantum keys wait until an OpenSSH release includes `ssh-mldsa87-p384`, which the Secure Enclave could hold.
+- The agent serves only `ecdsa-sha2-nistp384`; `ssh-mldsa87-p384` (OpenSSH 10.7) isn't implemented, and its ML-DSA-87 key would need CryptoKit because `sc_auth` can't create one.
 - Keep work-specific names, hostnames, and home paths out of every committed file.
 - Don't commit or push unless the user asks.

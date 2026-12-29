@@ -11,7 +11,7 @@ It also offers OpenSSH user certificates for its keys, and rereads the certifica
 - **Only its owner can reach it.** The socket is mode 0600, and the agent drops connections from any other user.
 
 Apple's `/usr/lib/ssh-keychain.dylib` exposes no P-384 key over PKCS#11.
-Its security-key path makes only `sk-ecdsa-sha2-nistp256` keys, because OpenSSH's security-key format is P-256 only.
+Its security-key path makes only `sk-ecdsa-sha2-nistp256` keys.
 A plain `ecdsa-sha2-nistp384` key works with GitHub and any OpenSSH server.
 
 One socket can serve any number of keys and their SSH certificates.
@@ -19,7 +19,7 @@ Currently, the agent serves no other key type:
 
 - P-256 keys already work through Apple's `ssh-keychain.dylib`, as `sk-ecdsa-sha2-nistp256` security keys.
 - P-521, RSA, and Ed25519 keys can't be non-exportable, because the Secure Enclave doesn't generate them.
-- Post-quantum keys need a signature type that the Secure Enclave can hold, and no OpenSSH release has one yet, as [the protocol section](#the-agent-only-lists-keys-and-signs) explains.
+- Post-quantum keys aren't supported yet, as [the protocol section](#the-agent-only-lists-keys-and-signs) explains.
 
 ## Setup
 
@@ -177,8 +177,9 @@ The agent refuses everything else, such as `ssh-add` adding a key or `ssh-add -d
 
 Post-quantum keys aren't served yet.
 The Secure Enclave offers ML-DSA-65 and ML-DSA-87 from macOS 26, and it has no ML-DSA-44 or Ed25519.
-OpenSSH 10.6 supports only `ssh-mldsa44-ed25519`, which needs both of those, and 10.4 and 10.5 had it as an experimental type that was off by default.
-[OpenSSH's main branch](https://github.com/openssh/openssh-portable/blob/master/ssh-mldsa-ecdsa.c) adds `ssh-mldsa87-p384`, which the Secure Enclave could hold, but `sc_auth` can't create its ML-DSA half.
+[OpenSSH 10.7](https://www.openssh.org/releasenotes.html) adds `ssh-mldsa87-p384`, which signs with both ML-DSA-87 and ECDSA P-384, and the Secure Enclave can hold both halves.
+`sc_auth` can't create the ML-DSA half, so the agent would have to create that key and store its handle itself.
+Apple's `/usr/bin/ssh` in macOS 27.2 is OpenSSH 10.5, which doesn't support the type.
 
 ## License
 
