@@ -17,14 +17,15 @@ One socket serves any number of keys of these types:
 
 ## Setup
 
-Setup needs macOS 14 or later on a Mac with a Secure Enclave (Apple silicon or T2), and Xcode 26 or later to build.
+Setup needs macOS 14 or later on a Mac with a Secure Enclave.
+The Homebrew install needs Apple silicon, and a Mac with a T2 chip builds from a checkout with Xcode 26 or later.
 
-1. **Install with Homebrew**, which builds the latest release from source.
+1. **Install with Homebrew**, which installs the latest signed and notarized release.
 
    ```sh
    brew tap micahhausler/ssh-enclave-agent https://github.com/micahhausler/ssh-enclave-agent
    brew trust micahhausler/ssh-enclave-agent
-   brew install ssh-enclave-agent
+   brew install --cask ssh-enclave-agent
    ```
 
    From a checkout, `swift build -c release` and `install -m 755 .build/release/ssh-enclave-agent contrib/enclave-ssh-keygen ~/bin/` install it instead.
@@ -194,7 +195,7 @@ Hosts that trust the CA accept the certificate, and hosts with the public key in
 A newly installed build takes over after a restart:
 
 ```sh
-brew upgrade ssh-enclave-agent
+brew upgrade --cask ssh-enclave-agent
 launchctl kickstart -k gui/$(id -u)/com.micahhausler.ssh-enclave-agent
 ```
 
@@ -208,20 +209,29 @@ The agent exits on a flag it doesn't take, so an outdated plist makes launchd re
 A signature comes from whichever key ssh asks for, directly or through one of its certificates.
 The agent refuses everything else, such as `ssh-add` adding a key or `ssh-add -d` removing one, and ssh works without those.
 
+## Releases
+
+Each [release](https://github.com/micahhausler/ssh-enclave-agent/releases) has an Apple silicon binary, a source tarball, their build info, and sha256 sums.
+The binary is signed with the Developer ID of team `B4522H6493` and notarized.
+A build from source is ad-hoc signed, and needs no Developer ID.
+
 ## Reproducible build
 
 `scripts/build.sh` builds a release binary that doesn't depend on the directory it is built in.
-A release's `BUILD-INFO.txt` names the source commit, the macOS, Xcode, Swift, and SDK versions, and the binary's sha256.
-With the same versions, this rebuilds that binary:
+A release's `BUILD-INFO.txt` names the source commit, the macOS, Xcode, Swift, and SDK versions, and the sha256 of the binary without its signature.
+With the same versions, these commands rebuild that binary and remove its signature:
 
 ```sh
 tar -xzf ssh-enclave-agent-X.Y.Z.tar.gz
-shasum -a 256 "$(ssh-enclave-agent-X.Y.Z/scripts/build.sh)"
+cp "$(ssh-enclave-agent-X.Y.Z/scripts/build.sh)" rebuilt
+codesign -f -s - -i ssh-enclave-agent rebuilt
+codesign --remove-signature rebuilt
+shasum -a 256 rebuilt
 ```
 
-The printed sha256 matches `binary sha256` in `BUILD-INFO.txt`.
+The printed sha256 matches `unsigned binary sha256` in `BUILD-INFO.txt`.
+The same two `codesign` commands on a copy of the released binary give that sha256 too.
 A different Xcode or Swift version can produce a different binary from the same source.
-A Homebrew install builds with its own flags, so its binary has a different sha256.
 
 The source tarball is `git archive` of the tagged commit, so these two commands print the same sha256 in a checkout that has the tag:
 

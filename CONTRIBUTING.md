@@ -72,8 +72,8 @@ A manual `serve` check stops the installed LaunchAgent first, because the agent 
 - `test/linux/`: a Containerfile and scripts that run OpenSSH 10.7's sshd in a `container` VM for manual login checks.
 - `contrib/`: the LaunchAgent plist template and the `gpg.ssh.program` wrapper for commit signing.
 - `scripts/build.sh`: the reproducible release build; CI runs it in two directories and compares the binaries.
-- `scripts/release.sh`: tags and publishes a source-only release and opens the Homebrew formula PR; `.claude/skills/release/SKILL.md` covers the whole release.
-- `Formula/ssh-enclave-agent.rb`: the Homebrew formula, which builds the latest release from source.
+- `scripts/release.sh`: tags and publishes a signed release and opens the Homebrew cask PR; `.claude/skills/release/SKILL.md` covers the whole release.
+- `Casks/ssh-enclave-agent.rb`: the Homebrew cask, which installs the latest release's signed binary.
 
 ## Conventions
 
