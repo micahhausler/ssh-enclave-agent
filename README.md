@@ -208,6 +208,28 @@ The agent exits on a flag it doesn't take, so an outdated plist makes launchd re
 A signature comes from whichever key ssh asks for, directly or through one of its certificates.
 The agent refuses everything else, such as `ssh-add` adding a key or `ssh-add -d` removing one, and ssh works without those.
 
+## Reproducible build
+
+`scripts/build.sh` builds a release binary that doesn't depend on the directory it is built in.
+A release's `BUILD-INFO.txt` names the source commit, the macOS, Xcode, Swift, and SDK versions, and the binary's sha256.
+With the same versions, this rebuilds that binary:
+
+```sh
+tar -xzf ssh-enclave-agent-X.Y.Z.tar.gz
+shasum -a 256 "$(ssh-enclave-agent-X.Y.Z/scripts/build.sh)"
+```
+
+The printed sha256 matches `binary sha256` in `BUILD-INFO.txt`.
+A different Xcode or Swift version can produce a different binary from the same source.
+A Homebrew install builds with its own flags, so its binary has a different sha256.
+
+The source tarball is `git archive` of the tagged commit, so these two commands print the same sha256 in a checkout that has the tag:
+
+```sh
+gzip -dc ssh-enclave-agent-X.Y.Z.tar.gz | shasum -a 256
+git -c tar.umask=0002 archive --prefix=ssh-enclave-agent-X.Y.Z/ vX.Y.Z | shasum -a 256
+```
+
 ## License
 
 ssh-enclave-agent is licensed under the [Apache License 2.0](LICENSE).
