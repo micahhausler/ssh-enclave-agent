@@ -8,6 +8,7 @@ usage:
   ssh-enclave-agent delete --label LABEL --fingerprint SHA256:...
   ssh-enclave-agent public-key --label LABEL...
   ssh-enclave-agent serve --label LABEL... [--cert PATH]...
+  ssh-enclave-agent --version
 
 Each label is a key that create made, or an sc_auth Secure Enclave identity.
 ssh-mldsa87-p384 keys need macOS 26 or later, and serve listens on ~/.ssh/enclave-agent.sock.
@@ -39,6 +40,11 @@ let store = KeyStore(
     directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("ssh-enclave-agent/keys")
 )
+
+if Array(CommandLine.arguments.dropFirst()) == ["--version"] {
+    print("ssh-enclave-agent \(enclaveAgentVersion)")
+    exit(0)
+}
 
 let command: ParsedCommand
 do {

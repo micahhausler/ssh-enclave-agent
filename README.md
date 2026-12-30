@@ -17,14 +17,17 @@ One socket serves any number of keys of these types:
 
 ## Setup
 
-Setup needs macOS 14 or later on a Mac with a Secure Enclave (Apple silicon or T2), and Xcode or the Swift toolchain to build.
+Setup needs macOS 14 or later on a Mac with a Secure Enclave (Apple silicon or T2), and Xcode 26 or later to build.
 
-1. **Install into `~/bin`.**
+1. **Install with Homebrew**, which builds the latest release from source.
 
    ```sh
-   swift build -c release
-   install -m 755 .build/release/ssh-enclave-agent ~/bin/
+   brew tap micahhausler/ssh-enclave-agent https://github.com/micahhausler/ssh-enclave-agent
+   brew trust micahhausler/ssh-enclave-agent
+   brew install ssh-enclave-agent
    ```
+
+   From a checkout, `swift build -c release` and `install -m 755 .build/release/ssh-enclave-agent contrib/enclave-ssh-keygen ~/bin/` install it instead.
 
 2. **Create a key in the Secure Enclave.**
 
@@ -39,10 +42,11 @@ Setup needs macOS 14 or later on a Mac with a Secure Enclave (Apple silicon or T
    A LaunchAgent keeps the agent running, because ssh signs through it.
 
    ```sh
-   sed -e "s|__HOME__|$HOME|g" -e "s|__LABEL__|my-key|g" contrib/com.micahhausler.ssh-enclave-agent.plist > ~/Library/LaunchAgents/com.micahhausler.ssh-enclave-agent.plist
+   sed -e "s|__BIN__|$(command -v ssh-enclave-agent)|g" -e "s|__HOME__|$HOME|g" -e "s|__LABEL__|my-key|g" "$(brew --prefix)/share/ssh-enclave-agent/com.micahhausler.ssh-enclave-agent.plist" > ~/Library/LaunchAgents/com.micahhausler.ssh-enclave-agent.plist
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.micahhausler.ssh-enclave-agent.plist
    ```
 
+   A checkout has the template at `contrib/com.micahhausler.ssh-enclave-agent.plist`.
    The agent listens on `~/.ssh/enclave-agent.sock` and logs to `~/Library/Logs/ssh-enclave-agent.log`.
 
 4. **Point ssh at the agent.**
@@ -165,10 +169,9 @@ git signs by running `gpg.ssh.program`, and `ssh-keygen` finds an agent only thr
 `contrib/enclave-ssh-keygen` runs `ssh-keygen` with `SSH_AUTH_SOCK` set to this agent, so the rest of the shell keeps its default agent.
 
 ```sh
-install -m 755 contrib/enclave-ssh-keygen ~/bin/
 git config --global gpg.format ssh
 git config --global user.signingkey "$HOME/.ssh/<key-name>.pub"
-git config --global gpg.ssh.program "$HOME/bin/enclave-ssh-keygen"
+git config --global gpg.ssh.program "$(command -v enclave-ssh-keygen)"
 git config --global commit.gpgsign true
 ```
 
@@ -191,6 +194,7 @@ Hosts that trust the CA accept the certificate, and hosts with the public key in
 A newly installed build takes over after a restart:
 
 ```sh
+brew upgrade ssh-enclave-agent
 launchctl kickstart -k gui/$(id -u)/com.micahhausler.ssh-enclave-agent
 ```
 

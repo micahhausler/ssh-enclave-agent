@@ -71,6 +71,8 @@ A manual `serve` check stops the installed LaunchAgent first, because the agent 
 - `Tests/EnclaveAgentTests/`: unit and integration tests, with software signers in `Support.swift` and the draft's known-answer vector in `MLDSA87P384Vectors.swift`.
 - `test/linux/`: a Containerfile and scripts that run OpenSSH 10.7's sshd in a `container` VM for manual login checks.
 - `contrib/`: the LaunchAgent plist template and the `gpg.ssh.program` wrapper for commit signing.
+- `scripts/release.sh`: tags and publishes a source-only release and opens the Homebrew formula PR; `.claude/skills/release/SKILL.md` covers the whole release.
+- `Formula/ssh-enclave-agent.rb`: the Homebrew formula, which builds the latest release from source.
 
 ## Conventions
 
@@ -88,7 +90,7 @@ A manual `serve` check stops the installed LaunchAgent first, because the agent 
 ## Keep personal details out of the repo
 
 Never commit a private key, a real public key or certificate, a hostname, or a home path.
-Use placeholders such as `host1.example.com`, `LABEL`, `__HOME__`, and `__LABEL__` in docs, examples, and templates.
+Use placeholders such as `host1.example.com`, `LABEL`, `__BIN__`, `__HOME__`, and `__LABEL__` in docs, examples, and templates.
 
 ## Writing docs
 
