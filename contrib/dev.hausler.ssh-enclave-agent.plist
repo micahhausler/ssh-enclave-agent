@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.micahhausler.ssh-enclave-agent</string>
+    <string>dev.hausler.ssh-enclave-agent</string>
     <key>ProgramArguments</key>
     <array>
         <string>__BIN__</string>

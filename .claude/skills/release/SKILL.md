@@ -47,6 +47,6 @@ Releases are cut from a Mac and published as me, never from CI.
    codesign --verify --strict --check-notarization -R=notarized -v "$(command -v ssh-enclave-agent)"
    ```
 
-   Then restart the agent with `launchctl kickstart -k gui/$(id -u)/com.micahhausler.ssh-enclave-agent`, after asking me.
+   Then restart the agent with `launchctl kickstart -k gui/$(id -u)/dev.hausler.ssh-enclave-agent`, after asking me.
    On a Mac without the tap, `brew tap micahhausler/ssh-enclave-agent https://github.com/micahhausler/ssh-enclave-agent`, `brew trust micahhausler/ssh-enclave-agent`, and `brew install --cask ssh-enclave-agent` replace `brew upgrade`.
    Then remove the local branches this release made.

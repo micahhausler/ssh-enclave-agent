@@ -43,11 +43,11 @@ The Homebrew install needs Apple silicon, and a Mac with a T2 chip builds from a
    A LaunchAgent keeps the agent running, because ssh signs through it.
 
    ```sh
-   sed -e "s|__BIN__|$(command -v ssh-enclave-agent)|g" -e "s|__HOME__|$HOME|g" -e "s|__LABEL__|my-key|g" "$(brew --prefix)/share/ssh-enclave-agent/com.micahhausler.ssh-enclave-agent.plist" > ~/Library/LaunchAgents/com.micahhausler.ssh-enclave-agent.plist
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.micahhausler.ssh-enclave-agent.plist
+   sed -e "s|__BIN__|$(command -v ssh-enclave-agent)|g" -e "s|__HOME__|$HOME|g" -e "s|__LABEL__|my-key|g" "$(brew --prefix)/share/ssh-enclave-agent/dev.hausler.ssh-enclave-agent.plist" > ~/Library/LaunchAgents/dev.hausler.ssh-enclave-agent.plist
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.hausler.ssh-enclave-agent.plist
    ```
 
-   A checkout has the template at `contrib/com.micahhausler.ssh-enclave-agent.plist`.
+   A checkout has the template at `contrib/dev.hausler.ssh-enclave-agent.plist`.
    The agent listens on `~/.ssh/enclave-agent.sock` and logs to `~/Library/Logs/ssh-enclave-agent.log`.
 
 4. **Point ssh at the agent.**
@@ -116,7 +116,7 @@ The LaunchAgent's `ProgramArguments` gets one `--label` pair per key:
 ```
 
 The agent refuses to start when a label repeats, two labels name the same key, or a label names no key.
-launchd rereads the plist only at bootstrap, so a changed plist needs `launchctl bootout gui/$(id -u)/com.micahhausler.ssh-enclave-agent` before the `bootstrap` command above.
+launchd rereads the plist only at bootstrap, so a changed plist needs `launchctl bootout gui/$(id -u)/dev.hausler.ssh-enclave-agent` before the `bootstrap` command above.
 
 The Host blocks share `IdentityAgent` and differ in `IdentityFile`:
 
@@ -196,11 +196,11 @@ A newly installed build takes over after a restart:
 
 ```sh
 brew upgrade --cask ssh-enclave-agent
-launchctl kickstart -k gui/$(id -u)/com.micahhausler.ssh-enclave-agent
+launchctl kickstart -k gui/$(id -u)/dev.hausler.ssh-enclave-agent
 ```
 
 `kickstart` keeps the plist that launchd already loaded.
-A plist from an older version is generated again with the `sed` command in Setup, and then `launchctl bootout gui/$(id -u)/com.micahhausler.ssh-enclave-agent` and the `bootstrap` command load it.
+A plist from an older version is generated again with the `sed` command in Setup, and then `launchctl bootout gui/$(id -u)/dev.hausler.ssh-enclave-agent` and the `bootstrap` command load it.
 The agent exits on a flag it doesn't take, so an outdated plist makes launchd restart it repeatedly.
 
 ## Supported requests
