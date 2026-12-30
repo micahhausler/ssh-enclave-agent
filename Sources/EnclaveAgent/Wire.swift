@@ -39,6 +39,11 @@ public struct WireWriter {
         string(Data(v.utf8))
     }
 
+    /// Bytes with no length prefix.
+    public mutating func raw(_ v: Data) {
+        data.append(v)
+    }
+
     /// Unsigned big-endian magnitude as an mpint.
     public mutating func mpint(unsigned v: Data) {
         var bytes = v.drop(while: { $0 == 0 })

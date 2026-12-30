@@ -15,6 +15,7 @@ public struct SSHCertificate: Equatable, Sendable {
     // One entry per supported certificate type.
     static let supportedTypes: [CertificateType] = [
         CertificateType(name: P384Key.certType, readPublicKey: P384Key.readCertificateKey),
+        CertificateType(name: MLDSA87P384Key.certType, readPublicKey: MLDSA87P384Key.readCertificateKey),
     ]
 
     static func supportedType(named name: some StringProtocol) -> CertificateType? {

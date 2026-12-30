@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# sshd with OpenSSH 10.7 for login tests from macOS. Built by run.sh.
+FROM cgr.dev/chainguard/wolfi-base@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22
+
+ARG OPENSSH_VERSION
+ARG TEST_USER=testuser
+
+# Signed Wolfi packages that run.sh fetched; apk checks them against /etc/apk/keys.
+RUN --mount=type=bind,source=apks,target=/apks \
+    apk add --no-network --no-cache --repositories-file /dev/null -X /apks \
+      "openssh-server=${OPENSSH_VERSION}" \
+      "openssh-client=${OPENSSH_VERSION}" \
+      "openssh-keygen=${OPENSSH_VERSION}"
+
+RUN adduser -D -s /bin/sh "${TEST_USER}" \
+ && sed -i "s/^${TEST_USER}:!:/${TEST_USER}:*:/" /etc/shadow \
+ && mkdir -p /etc/ssh/authorized_keys /var/empty \
+ && : > "/etc/ssh/authorized_keys/${TEST_USER}" \
+ && : > /etc/ssh/trusted_user_ca_keys \
+ && rm -f /etc/ssh/ssh_host_*
+
+COPY sshd_config /etc/ssh/sshd_config
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+
+EXPOSE 22
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/entrypoint.sh"]

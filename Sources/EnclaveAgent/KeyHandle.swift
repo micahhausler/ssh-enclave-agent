@@ -29,16 +29,14 @@ final class KeyHandle<Key>: @unchecked Sendable {
     }
 
     func signature(over data: Data) throws -> Data {
-        let slow = DispatchWorkItem { [log, slowAfter] in
-            log("still waiting for a signature after \(String(format: "%g", slowAfter)) seconds")
-        }
-        DispatchQueue.global().asyncAfter(deadline: .now() + slowAfter, execute: slow)
-        defer { slow.cancel() }
+        try warnIfSlow(after: slowAfter, log: log) { try signatureOrRetry(over: data) }
+    }
 
+    private func signatureOrRetry(over data: Data) throws -> Data {
         let current = lock.withLock { key }
         do {
             return try signature(with: current, over: data)
-        } catch where !Self.isCancel(error) {
+        } catch where !isCancel(error) {
             log("signing failed, looking the key up again: \(error)")
         }
         let fresh = try lookup()
@@ -52,20 +50,30 @@ final class KeyHandle<Key>: @unchecked Sendable {
         if let err { throw err.takeRetainedValue() }
         throw EnclaveSignerError.security("the system returned no signature and no error")
     }
+}
 
-    /// The prompt was dismissed; a retry would prompt again.
-    private static func isCancel(_ error: any Error) -> Bool {
-        sequence(first: error as NSError) { $0.userInfo[NSUnderlyingErrorKey] as? NSError }.contains { e in
-            switch e.domain {
-            case LAErrorDomain:
-                return [LAError.userCancel, .systemCancel, .appCancel].contains { $0.rawValue == e.code }
-            case TKErrorDomain:
-                return e.code == TKError.Code.canceledByUser.rawValue
-            case NSOSStatusErrorDomain:
-                return e.code == Int(errSecUserCanceled)
-            default:
-                return false
-            }
+/// Logs once when `body` is still running after `slowAfter` seconds.
+func warnIfSlow<T>(after slowAfter: TimeInterval = 5, log: @escaping @Sendable (String) -> Void, _ body: () throws -> T) rethrows -> T {
+    let slow = DispatchWorkItem {
+        log("still waiting for a signature after \(String(format: "%g", slowAfter)) seconds")
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + slowAfter, execute: slow)
+    defer { slow.cancel() }
+    return try body()
+}
+
+/// The prompt was dismissed; a retry would prompt again.
+func isCancel(_ error: any Error) -> Bool {
+    sequence(first: error as NSError) { $0.userInfo[NSUnderlyingErrorKey] as? NSError }.contains { e in
+        switch e.domain {
+        case LAErrorDomain:
+            return [LAError.userCancel, .systemCancel, .appCancel].contains { $0.rawValue == e.code }
+        case TKErrorDomain:
+            return e.code == TKError.Code.canceledByUser.rawValue
+        case NSOSStatusErrorDomain:
+            return e.code == Int(errSecUserCanceled)
+        default:
+            return false
         }
     }
 }

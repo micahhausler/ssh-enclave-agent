@@ -34,6 +34,14 @@ import Testing
     #expect(r.isAtEnd)
 }
 
+@Test func rawAppendsWithoutALength() {
+    var w = WireWriter()
+    w.raw(Data([1, 2]))
+    w.raw(Data([9, 9, 3]).dropFirst(2))
+    w.string(Data([4]))
+    #expect(w.data == Data([1, 2, 3, 0, 0, 0, 1, 4]))
+}
+
 @Test func readerOnSliceStartsAtSliceStart() throws {
     let whole = Data([9, 9, 0, 0, 0, 1, 7])
     var r = WireReader(whole.dropFirst(2))

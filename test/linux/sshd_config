@@ -1,0 +1,24 @@
+# Test sshd: public key and certificate logins only.
+Port 22
+LogLevel VERBOSE
+PidFile none
+
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+
+PermitRootLogin no
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+PubkeyAcceptedAlgorithms ssh-mldsa87-p384,ssh-mldsa87-p384-cert,ecdsa-sha2-nistp384,ecdsa-sha2-nistp384-cert-v01@openssh.com
+CASignatureAlgorithms ssh-mldsa87-p384,ecdsa-sha2-nistp384,ssh-ed25519
+
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+TrustedUserCAKeys /etc/ssh/trusted_user_ca_keys
+
+AllowTcpForwarding no
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no

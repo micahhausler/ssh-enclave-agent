@@ -11,7 +11,7 @@ public enum EnclaveSignerError: Error, CustomStringConvertible {
     public var description: String {
         switch self {
         case let .notFound(label):
-            return "no Secure Enclave key labeled \"\(label)\"; create one with: sc_auth create-ctk-identity -l \(label) -k p-384-ne -t none"
+            return "no Secure Enclave key labeled \"\(label)\"; create one with: ssh-enclave-agent create --label \(shellQuoted(label)) --type ecdsa-sha2-nistp384 --auth none"
         case let .notP384(label, bits):
             return "key \"\(label)\" is \(bits)-bit, not P-384"
         case let .ambiguous(label, count):
@@ -100,4 +100,12 @@ public final class EnclaveSigner: P384Signer {
     public func signDER(_ data: Data) throws -> Data {
         try handle.signature(over: data)
     }
+}
+
+/// `s` as one shell word.
+func shellQuoted(_ s: String) -> String {
+    let plain = !s.isEmpty && s.utf8.allSatisfy { c in
+        (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || "-_./:@%+=,".utf8.contains(c)
+    }
+    return plain ? s : "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }

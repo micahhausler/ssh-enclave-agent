@@ -126,3 +126,17 @@ func cancelledSignatureIsNotRetried(domain: String, code: Int) {
     Thread.sleep(forTimeInterval: 0.4)
     #expect(token.logs.lines.isEmpty)
 }
+
+@Test func signatureRequestNamesTheLabelAndReportsACancel() {
+    let reasons = LogLines()
+    var calls = 0
+    #expect {
+        try SecureEnclaveP384.signatureRequest(label: "pq", log: { _ in }) { context -> Data in
+            calls += 1
+            reasons.append(context.localizedReason)
+            throw NSError(domain: LAErrorDomain, code: LAError.userCancel.rawValue)
+        }
+    } throws: { "\($0)" == "cancelled" }
+    #expect(calls == 1)
+    #expect(reasons.lines == ["sign with pq"])
+}
