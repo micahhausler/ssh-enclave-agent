@@ -5,7 +5,7 @@ Bug reports and fixes are welcome.
 
 ## What belongs in ssh-enclave-agent
 
-ssh-enclave-agent serves Secure Enclave P-384 keys and their OpenSSH certificates to ssh on one socket.
+ssh-enclave-agent serves Secure Enclave P-384 and `ssh-mldsa87-p384` keys and their OpenSSH certificates to ssh on one socket.
 Less code to trust is the point, so a feature has to earn its lines.
 For anything larger than a bug fix, open an issue first so the design is agreed before you write the code.
 
@@ -13,7 +13,8 @@ For anything larger than a bug fix, open an issue first so the design is agreed 
 
 Building needs macOS 14 or later and Xcode or the Swift toolchain.
 The tests use CryptoKit software keys, so they need no Secure Enclave and run in CI on GitHub's macOS runners.
-One opt-in test signs with a real key, and it is skipped unless `SSH_ENCLAVE_AGENT_TEST_LABEL` is set.
+The `ssh-mldsa87-p384` tests need macOS 26 for CryptoKit's ML-DSA-87, and skip on older systems.
+Opt-in tests sign with real Secure Enclave keys, and they are skipped unless their variables are set.
 
 ```sh
 swift build
@@ -23,6 +24,12 @@ swift test
 CI also runs the tests under Thread Sanitizer, with `swift test --sanitize=thread --scratch-path .build/tsan`.
 
 The integration tests serve those software keys on a temporary socket and drive `/usr/bin/ssh-add` and `/usr/bin/ssh-keygen` against it.
+Apple's OpenSSH doesn't know `ssh-mldsa87-p384`, so the tests that drive OpenSSH 10.7 take its `bin` directory from `SSH_ENCLAVE_AGENT_OPENSSH_BIN` and skip without it:
+
+```sh
+SSH_ENCLAVE_AGENT_OPENSSH_BIN="$(brew --prefix)/bin" swift test --filter 'MLDSA87P384|KeyRecord'
+```
+
 A change to the protocol, certificate handling, or key selection needs a manual check with a real Secure Enclave key before it merges:
 
 ```sh
@@ -30,7 +37,17 @@ swift build -c release
 .build/release/ssh-enclave-agent public-key --label LABEL
 ```
 
-`public-key` never signs, so a change to signing or key lookup also runs the opt-in test, which signs once and verifies the result:
+`public-key` never signs, so a change to signing, key records, or `create` also runs the opt-in tests for created keys.
+They make a throwaway `--auth none` key of each type in the Secure Enclave, keep its record in a temporary directory, sign, and verify the result:
+
+```sh
+SSH_ENCLAVE_AGENT_TEST_CREATE=1 swift test --filter 'signsWithARealP384Record|signsWithRealCompositeKeys'
+```
+
+The keys are non-permanent, so the tests leave no keychain item, and deleting the temporary directory discards them.
+The P-384 test verifies with `/usr/bin/ssh-keygen` through a temporary agent socket.
+
+A change to the `sc_auth` lookup also runs the opt-in test for `sc_auth` identities:
 
 ```sh
 sc_auth create-ctk-identity -l github-com-micahhausler-ssh-enclave-test-key -k p-384-ne -t none
@@ -43,25 +60,29 @@ sc_auth delete-ctk-identity -h HASH
 The label must name a throwaway key made with `-t none`.
 The test asks macOS to fail instead of prompting, but whether a `-t bio` key honors that is unconfirmed.
 
+A change to the wire format or certificates also runs the Linux sshd harness in [`test/linux/`](test/linux/README.md), which logs in to OpenSSH 10.7 through the agent.
+
 A manual `serve` check stops the installed LaunchAgent first, because the agent always listens on `~/.ssh/enclave-agent.sock` and refuses to start while another agent holds it.
 
 ## Layout
 
-- `Sources/ssh-enclave-agent/main.swift`: flags and the `public-key` and `serve` commands.
-- `Sources/EnclaveAgent/`: the library: wire encoding, the key signer and agent protocols, the P-384 key type, certificate parsing with one entry per supported certificate type, the Secure Enclave signer, and the socket server.
-- `Tests/EnclaveAgentTests/`: unit and integration tests, with software signers in `Support.swift`.
+- `Sources/ssh-enclave-agent/main.swift`: prints what the commands return, and builds the agent for `public-key` and `serve`.
+- `Sources/EnclaveAgent/`: the library: wire encoding, the key signer and agent protocols, the P-384 and `ssh-mldsa87-p384` key types, certificate parsing with one entry per supported certificate type, the Secure Enclave signers for created P-384 keys, composite keys, and `sc_auth` identities, the key record store and label resolution, flag parsing and the `create`, `list`, and `delete` commands, and the socket server.
+- `Tests/EnclaveAgentTests/`: unit and integration tests, with software signers in `Support.swift` and the draft's known-answer vector in `MLDSA87P384Vectors.swift`.
+- `test/linux/`: a Containerfile and scripts that run OpenSSH 10.7's sshd in a `container` VM for manual login checks.
 - `contrib/`: the LaunchAgent plist template and the `gpg.ssh.program` wrapper for commit signing.
 
 ## Conventions
 
-- **Protocol and crypto live in `Sources/EnclaveAgent/`.** `main.swift` reads flags, builds the agent, and starts the server.
+- **Protocol and crypto live in `Sources/EnclaveAgent/`.** `main.swift` runs the commands, builds the agent, and starts the server.
 - **No dependencies.** The package uses only Apple's SDKs, and a new dependency needs a written reason in the pull request.
 - **Refuse rather than guess.** An unknown request, an unknown key, or an ambiguous label gets a failure or a startup error, not a best effort.
   A certificate line that doesn't parse is skipped, and the agent refuses to sign for a certificate it doesn't offer.
 - **Every key is named.** Each key comes from an explicit `--label`, and the agent has no default label.
 - **One socket.** The agent listens only on `~/.ssh/enclave-agent.sock`, and one agent serves every key.
 - **Comments are short markers.** Explanations go in the README or the pull request.
-- **Tests stay out of the keychain and `$HOME`.** Tests never use the Secure Enclave, the real keychain, `~/.ssh`, or the running agent, except for the opt-in test, which looks up and signs with the one key its variable names.
+- **Tests stay out of the keychain and `$HOME`.** Tests never use the Secure Enclave, the real keychain, `~/.ssh`, the real key records, or the running agent, except for the opt-in tests.
+  One looks up and signs with the one `sc_auth` key its variable names, and the others make throwaway keys in a temporary directory.
   No test creates or deletes an identity.
 
 ## Keep personal details out of the repo

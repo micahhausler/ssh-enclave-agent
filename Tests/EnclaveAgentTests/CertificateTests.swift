@@ -113,7 +113,7 @@ let nowSeconds = UInt64(fixedNow.timeIntervalSince1970)
     w.string(otherType)
     let renamed = w.data + blob.dropFirst(4 + P384Key.certType.utf8.count)
 
-    #expect(SSHCertificate.supportedTypes.map(\.name) == [P384Key.certType])
+    #expect(SSHCertificate.supportedTypes.map(\.name) == [P384Key.certType, MLDSA87P384Key.certType])
     #expect(SSHCertificate.supportedType(named: otherType) == nil)
     #expect(throws: WireError.malformed("unsupported certificate type")) { try SSHCertificate(blob: renamed) }
 

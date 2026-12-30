@@ -381,3 +381,68 @@ func roundTrip(_ fd: Int32, _ body: Data) throws -> Data {
     #expect(running.stop())
     #expect(running.error == nil)
 }
+
+/// OpenSSH 10.7 or later, which knows `ssh-mldsa87-p384`.
+let opensshBin = ProcessInfo.processInfo.environment["SSH_ENCLAVE_AGENT_OPENSSH_BIN"] ?? ""
+
+extension MLDSA87P384Tests {
+    @available(macOS 26, *)
+    @Test(.enabled(if: mldsaAvailable && !opensshBin.isEmpty, "SSH_ENCLAVE_AGENT_OPENSSH_BIN is unset"))
+    func openSSHToolsUseTheCompositeKey() throws {
+        let tool = { (name: String) in URL(fileURLWithPath: opensshBin).appendingPathComponent(name).path }
+        let scratch = try Scratch()
+        let socket = scratch.path("a.sock")
+        try #require(socket.utf8.count < 104)
+        let certFile = scratch.path("key-cert.pub")
+
+        let agent = try Agent(
+            signer: SoftwareCompositeSigner(),
+            comment: "pq-key",
+            certificates: { readCertificates(path: certFile) }
+        )
+        let running = try Running(Server(agent: agent, path: socket))
+        let env = ["SSH_AUTH_SOCK": socket, "HOME": scratch.dir.path, "PATH": "/usr/bin:/bin"]
+
+        let list = try run(tool("ssh-add"), ["-L"], env: env)
+        #expect(list.status == 0, "\(list.stderr)")
+        #expect(list.stdout == agent.authorizedKeysLine + "\n")
+
+        let pub = scratch.path("key.pub")
+        let message = scratch.path("message")
+        let messageData = Data("signed with ML-DSA-87 and P-384\n".utf8)
+        try (agent.authorizedKeysLine + "\n").write(toFile: pub, atomically: true, encoding: .utf8)
+        try messageData.write(to: URL(fileURLWithPath: message))
+        let sign = try run(tool("ssh-keygen"), ["-Y", "sign", "-f", pub, "-n", "file", message], env: env)
+        #expect(sign.status == 0, "\(sign.stderr)")
+
+        let allowed = scratch.path("allowed_signers")
+        try "someone@example.com \(agent.authorizedKeysLine)\n".write(toFile: allowed, atomically: true, encoding: .utf8)
+        let verifyArgs = ["-Y", "verify", "-f", allowed, "-I", "someone@example.com", "-n", "file", "-s", message + ".sig"]
+        let verify = try run(tool("ssh-keygen"), verifyArgs, env: env, stdin: messageData)
+        #expect(verify.status == 0, "\(verify.stderr)")
+        #expect(verify.stdout.contains("Good \"file\" signature"))
+        let tampered = try run(tool("ssh-keygen"), verifyArgs, env: env, stdin: Data("changed\n".utf8))
+        #expect(tampered.status != 0)
+
+        let ca = scratch.path("ca")
+        let caKey = try run(tool("ssh-keygen"), ["-q", "-t", "ed25519", "-N", "", "-C", "test-ca", "-f", ca], env: env)
+        try #require(caKey.status == 0, "\(caKey.stderr)")
+        let issue = try run(tool("ssh-keygen"), ["-q", "-s", ca, "-I", "id", "-n", "someone", "-V", "+5m", pub], env: env)
+        try #require(issue.status == 0, "\(issue.stderr)")
+
+        let withCert = try run(tool("ssh-add"), ["-L"], env: env)
+        #expect(withCert.status == 0, "\(withCert.stderr)")
+        let lines = withCert.stdout.split(separator: "\n").map(String.init)
+        #expect(lines.count == 2)
+        #expect(lines.first == agent.authorizedKeysLine)
+        #expect(lines.last?.hasPrefix("\(MLDSA87P384Key.certType) ") == true)
+        #expect(lines.last?.hasSuffix(" pq-key certificate") == true)
+
+        try FileManager.default.removeItem(atPath: message + ".sig")
+        let certSign = try run(tool("ssh-keygen"), ["-Y", "sign", "-f", certFile, "-n", "file", message], env: env)
+        #expect(certSign.status == 0, "\(certSign.stderr)")
+
+        #expect(running.stop())
+        #expect(running.error == nil)
+    }
+}
