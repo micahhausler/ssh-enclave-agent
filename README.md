@@ -12,7 +12,7 @@ It also offers OpenSSH user certificates for its keys, and rereads the certifica
 
 One socket serves any number of keys of these types:
 
-- `ecdsa-sha2-nistp384` keys work with GitHub and any OpenSSH server. Apple's `/usr/lib/ssh-keychain.dylib` makes only `sk-ecdsa-sha2-nistp256` keys and exposes no P-384 key over PKCS#11.
+- `ecdsa-sha2-nistp384` keys work with GitHub and any OpenSSH server. Apple's `/usr/lib/ssh-keychain.dylib` exposes only `sk-ecdsa-sha2-nistp256` keys and RSA keys over PKCS#11, with no P-384 support.
 - [`ssh-mldsa87-p384` keys](#post-quantum-keys) are post-quantum keys that sign with both ML-DSA-87 and P-384, and need macOS 26 or later.
 
 ## Setup
@@ -239,6 +239,18 @@ The source tarball is `git archive` of the tagged commit, so these two commands 
 gzip -dc ssh-enclave-agent-X.Y.Z.tar.gz | shasum -a 256
 git -c tar.umask=0002 archive --prefix=ssh-enclave-agent-X.Y.Z/ vX.Y.Z | shasum -a 256
 ```
+
+## Why not `sc_auth` and `/usr/lib/ssh-keychain.dylib`
+
+macOS ships `sc_auth` to create Secure Enclave identities and `/usr/lib/ssh-keychain.dylib` to expose them to OpenSSH.
+
+- **No P-384 or post-quantum keys.** Per `ssh-keychain(8)`, `/usr/lib/ssh-keychain.dylib` exposes only RSA keys over PKCS#11 and `sk-ecdsa-sha2-nistp256` keys over its Security Key module, so it can't serve `ecdsa-sha2-nistp384` (including `sc_auth`'s `p-384-ne` keys) or `ssh-mldsa87-p384` keys.
+- **No post-quantum key creation.** `sc_auth create-ctk-identity` supports only `p-256`, `p-384`, `p-521`, `p-256-ne`, and `p-384-ne`.
+- **No password fallback for Touch ID.** `sc_auth`'s `-t` flag accepts only `bio` or `none`, while `ssh-enclave-agent create --auth presence` falls back to the login password when Touch ID isn't available.
+- **All token identities exposed by default.** `ssh-keychain.dylib` offers every valid token identity unless filtered by hash in `KEYCHAIN_CERTIFICATES` or `~/.ssh/sshkeychain.plist`, whereas `ssh-enclave-agent` serves only the keys passed with `--label`.
+- **Provider library instead of an ssh-agent.** `ssh-keychain.dylib` isn't an ssh-agent socket, so it can't dynamically serve and expire OpenSSH `--cert` files or work via `SSH_AUTH_SOCK` alone.
+
+Existing `sc_auth` P-384 identities still work with `--label`.
 
 ## License
 
