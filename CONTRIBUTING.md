@@ -3,7 +3,7 @@
 ssh-enclave-agent is one Swift binary with a LaunchAgent template and a git signing wrapper.
 Bug reports and fixes are welcome.
 
-## What belongs in ssh-enclave-agent
+## Scope
 
 ssh-enclave-agent serves Secure Enclave P-384 and `ssh-mldsa87-p384` keys and their OpenSSH certificates to ssh on one socket.
 Less code to trust is the point, so a feature has to earn its lines.
@@ -83,21 +83,23 @@ A manual `serve` check stops the installed LaunchAgent first, because the agent 
   A certificate line that doesn't parse is skipped, and the agent refuses to sign for a certificate it doesn't offer.
 - **Every key is named.** Each key comes from an explicit `--label`, and the agent has no default label.
 - **One socket.** The agent listens only on `~/.ssh/enclave-agent.sock`, and one agent serves every key.
-- **Comments are short markers.** Explanations go in the README or the pull request.
+- **Comments are short markers.** Explanations go in `docs/` or the pull request.
 - **Tests stay out of the keychain and `$HOME`.** Tests never use the Secure Enclave, the real keychain, `~/.ssh`, the real key records, or the running agent, except for the opt-in tests.
   One looks up and signs with the one `sc_auth` key its variable names, and the others make throwaway keys in a temporary directory.
   No test creates or deletes an identity.
 
-## Keep personal details out of the repo
+## Personal details
 
 Never commit a private key, a real public key or certificate, a hostname, or a home path.
 Use placeholders such as `host1.example.com`, `LABEL`, `__BIN__`, `__HOME__`, and `__LABEL__` in docs, examples, and templates.
 
-## Writing docs
+## Docs
 
 - Put one sentence per line in Markdown, so a diff shows the sentence that changed.
-- Open each section with what the thing does, and state the point in each heading.
-- The README describes what is built. Change it in the same pull request as the behavior.
+- Open each section with what the thing does.
+- A heading is a short noun phrase that names its section.
+- The README covers setup and common tasks, and other detail goes in `docs/`.
+- A pull request that changes a behavior updates the docs that already describe it. A new feature doesn't need its own README section.
 
 ## Pull requests
 
@@ -106,7 +108,7 @@ Use placeholders such as `host1.example.com`, `LABEL`, `__BIN__`, `__HOME__`, an
 - Make sure `swift test` passes, and say whether you ran the manual check with a real key.
 - Contributions are licensed under Apache 2.0, the project's license.
 
-## Report a bug or a vulnerability
+## Bug and vulnerability reports
 
 For a bug, open an issue with your ssh-enclave-agent commit, macOS version, Mac model, OpenSSH version, the command you ran, and the agent's log.
 Redact hostnames and key material first.
