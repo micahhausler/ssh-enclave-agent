@@ -19,6 +19,11 @@ It also saves a *key record*, a small file that only this Mac's Secure Enclave c
 `ssh-enclave-agent serve` runs in the background as a LaunchAgent and listens on `~/.ssh/enclave-agent.sock`.
 Your SSH config points the hosts you choose at that socket, and other hosts keep using the agent and keys they use today.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/overview-dark@2x.png">
+  <img alt="On the Mac, ssh or git sends the data to sign to ssh-enclave-agent, which passes it to the Secure Enclave. The Secure Enclave holds the private key, can wait for you to approve with Touch ID, and returns only a signature, which goes back through the agent to ssh or git and on to an SSH or git server, where it is checked against the public key. ssh and git read the public key, my-key.pub, which you add to the remote once, and the agent reads the key record, my-key.json, a key handle that only this Mac can use." src="docs/img/overview@2x.png" width="960">
+</picture>
+
 Each key has a *label*, the name that commands, prompts, and logs use for it.
 
 ## Requirements
