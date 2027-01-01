@@ -240,7 +240,7 @@ def overview(theme):
     W, H = 960, 852
     d = D(W, H, theme)
     t = d.t
-    d.frame("ssh-enclave-agent", ["SSH with a private key that never leaves the Mac's Secure Enclave"])
+    d.frame("ssh-enclave-agent", ["SSH with a private key that only the Mac's Secure Enclave can use"])
 
     BW, BH = 226, 140  # every box, close to the golden ratio
     GAP = 84  # between boxes on the signing path
@@ -270,9 +270,9 @@ def overview(theme):
     box(RX, y, "data", "public key", "my-key.pub", ["added to", "the remote once"], icon="key")
     y += BH + GAP
     ag = box(LX, y, "actor", "LaunchAgent", "ssh-enclave-agent", ["signs only", "for this user"])
-    box(RX, y, "data", "key record", "my-key.json", ["a key handle only", "this Mac can use"], icon="braces")
+    box(RX, y, "data", "key record", "my-key.json", ["metadata and the", "encrypted key"], icon="braces")
     y += BH + GAP
-    se = box(LX, y, "actor", "hardware", "Secure Enclave", ["holds the private key", "and signs with it"], icon="chip")
+    se = box(LX, y, "actor", "hardware", "Secure Enclave", ["decrypts the key", "and signs with it"], icon="chip")
 
     # The signature's path: data down, signature back up, then out to the remote host
     for upper, lower in ((cl, ag), (ag, se)):
