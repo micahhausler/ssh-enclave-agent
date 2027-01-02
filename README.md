@@ -208,7 +208,28 @@ SSH_AUTH_SOCK=~/.ssh/enclave-agent.sock ssh-add -l
 ## Comparison with `sc_auth`
 
 macOS can create Secure Enclave keys with `sc_auth` and offer them to `ssh` through `/usr/lib/ssh-keychain.dylib`.
-That library can't serve P-384 or post-quantum keys, offers every key unless you filter it, and isn't an ssh-agent, so it can't serve certificates that renew.
+As of macOS 27.2, that library can't serve P-384 or post-quantum keys, and offers every key unless you filter it.
+ssh-enclave-agent also serves OpenSSH certificates to clients that get them from an agent, including over agent forwarding, and picks up renewed ones without a restart.
+
+## Retirement conditions
+
+_The following is the current state as of January 2027._
+
+ssh-enclave-agent is primarily a bridge until macOS, OpenSSH, and GitHub all support post-quantum keys from a Secure Enclave on their own.
+I plan to sunset maintaining this project once all of the following conditions are met:
+
+- **Stable releases of major Linux distros ship OpenSSH releases that support post-quantum key types compatible with a Secure Enclave.**
+  OpenSSH 10.7 or later supports `ssh-mldsa87-p384`, but no stable release of a major Linux distro ships it yet.
+- **GitHub accepts the same post-quantum key type that a Secure Enclave can sign with, and that OpenSSH supports.**
+  GitHub does not yet accept any post-quantum key types.
+- **macOS can create the post-quantum key and sign with it.**
+  `sc_auth` has to create ML-DSA or hybrid keys, and Apple's `ssh` has to support using them through `/usr/lib/ssh-keychain.dylib` or a replacement.
+
+The last condition may also depend on OpenSSH.
+Apple's library presents its keys as FIDO security keys (`sk-` types), and OpenSSH has no post-quantum `sk-` type yet.
+If Apple keeps that design, OpenSSH has to add one, and GitHub and Linux servers have to accept it.
+
+Secure Enclave keys can't be exported, so each server and GitHub will need a new key before you [uninstall](#uninstall) the agent.
 
 ## Uninstall
 
