@@ -8,6 +8,7 @@ ssh-enclave-agent creates keys inside the [Secure Enclave](https://support.apple
 - **Post-quantum keys.** On macOS 26 or later, a key can pair P-384 with ML-DSA-87 for servers that run OpenSSH 10.7 or later.
 - **Optional Touch ID for key use.** A Touch ID key prompts for every signature, and the prompt names the key.
 - **Small trust footprint.** It is one Swift binary with no third-party dependencies, and releases are signed, notarized, and [reproducible from source](docs/releases.md#reproducible-build).
+- **Temporary by design.** It bridges the gap until Linux distros, GitHub, and macOS support post-quantum Secure Enclave keys on their own, and the [retirement conditions](#retirement-conditions) say when you can stop using it.
 
 ## How it works
 
